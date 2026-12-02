@@ -613,6 +613,87 @@
       color: #ffffff;
     }
 
+    .quincena-summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      margin-bottom: 0.55rem;
+    }
+
+    .quincena-card {
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 14px;
+      padding: 0.72rem 0.78rem;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .quincena-card:hover {
+      background: var(--card-elevated);
+    }
+
+    .quincena-card.active {
+      border-color: var(--blue);
+      background: rgba(10, 132, 255, 0.14);
+    }
+
+    .quincena-card-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 0.28rem;
+    }
+
+    .quincena-card-val {
+      font-size: 1.02rem;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .quincena-card-sub {
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+      margin-top: 0.16rem;
+      line-height: 1.3;
+    }
+
+    .quincena-pill-btn {
+      font-size: 0.66rem;
+      font-weight: 700;
+      padding: 0.16rem 0.5rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(142, 142, 147, 0.16);
+      color: var(--text-secondary);
+      cursor: pointer;
+      margin-left: 0.25rem;
+      vertical-align: middle;
+      touch-action: manipulation;
+    }
+
+    .quincena-pill-btn.q1 {
+      background: rgba(10, 132, 255, 0.2);
+      border-color: rgba(10, 132, 255, 0.45);
+      color: #64b5ff;
+    }
+
+    .quincena-pill-btn.q2 {
+      background: rgba(191, 90, 242, 0.2);
+      border-color: rgba(191, 90, 242, 0.45);
+      color: #d896ff;
+    }
+
+    .quincena-pill-btn.both {
+      background: rgba(48, 209, 88, 0.18);
+      border-color: rgba(48, 209, 88, 0.42);
+      color: var(--green);
+    }
+
     .chart-card {
       background: var(--card);
       border-radius: 14px;
@@ -1172,6 +1253,8 @@
         💡 Los valores de cada rubro se guardan por separado para cada mes. Toca un rubro o <strong>✏️</strong> para editarlo.
       </div>
 
+      <div id="personalQuincenaPanel" style="display:none;margin-bottom:0.55rem;"></div>
+
       <div id="rubrosOwnerFilterBar" class="rubro-filter-bar" aria-label="Filtrar rubros por responsable"></div>
 
       <div id="rubrosGroupedList"></div>
@@ -1319,6 +1402,15 @@
         <div class="field-group" id="rubroOwnerGroup">
           <label>👤 Responsable del Rubro (si eliges una persona, pasará también a su perfil individual)</label>
           <select id="rubroOwnerSelect" class="field-input"></select>
+        </div>
+        <div class="field-group" id="rubroQuincenaGroup" style="display:none;">
+          <label>🗓️ ¿En qué quincena vas a pagar este rubro?</label>
+          <select id="rubroQuincenaSelect" class="field-input">
+            <option value="">📅 Sin quincena asignada</option>
+            <option value="q1">1️⃣ 1ª Quincena (Días 1 al 15)</option>
+            <option value="q2">2️⃣ 2ª Quincena (Días 16 al 30)</option>
+            <option value="both">🌗 Ambas Quincenas (Mitad y mitad)</option>
+          </select>
         </div>
         <label style="display:flex;align-items:center;gap:0.55rem;padding:0.65rem 0.8rem;border-radius:12px;background:rgba(48,209,88,0.1);border:1px solid rgba(48,209,88,0.28);margin-bottom:0.85rem;cursor:pointer;font-size:0.84rem;color:var(--text);">
           <input type="checkbox" id="rubroFixedChk" checked style="width:18px;height:18px;accent-color:var(--green);flex-shrink:0;" />
@@ -1702,15 +1794,22 @@
         const mirroredRubros = sharedRubros
           .filter(r => r.owner && r.owner === linkedPartnerName)
           .map(r => {
-            const rSpent = sharedMonthExps
-              .filter(e => e.rubroId === r.id)
+            const rSharedExps = sharedMonthExps.filter(e => e.rubroId === r.id);
+            const rSpent = rSharedExps.reduce((s, e) => s + Number(e.amount || 0), 0);
+            const rSpentQ1 = rSharedExps
+              .filter(e => { const d = parseInt((e.date || '').split('-')[2], 10); return !isNaN(d) && d <= 15; })
+              .reduce((s, e) => s + Number(e.amount || 0), 0);
+            const rSpentQ2 = rSharedExps
+              .filter(e => { const d = parseInt((e.date || '').split('-')[2], 10); return !isNaN(d) && d > 15; })
               .reduce((s, e) => s + Number(e.amount || 0), 0);
             return {
               ...r,
               id: 'shared_r_' + r.id,
               origId: r.id,
               fromShared: true,
-              sharedSpent: rSpent
+              sharedSpent: rSpent,
+              sharedSpentQ1: rSpentQ1,
+              sharedSpentQ2: rSpentQ2
             };
           });
 
@@ -1830,10 +1929,80 @@
     };
 
     let activeRubroOwnerFilter = 'all';
+    let activePersonalQuincenaFilter = 'all';
 
     window.setRubroOwnerFilter = function(filterVal) {
       activeRubroOwnerFilter = filterVal || 'all';
       renderAll();
+    };
+
+    window.setPersonalQuincenaFilter = function(qVal) {
+      if (qVal && qVal !== 'all' && activePersonalQuincenaFilter === qVal) {
+        activePersonalQuincenaFilter = 'all';
+      } else {
+        activePersonalQuincenaFilter = qVal || 'all';
+      }
+      renderAll();
+    };
+
+    function populateRubroQuincenaSelect(selectedVal) {
+      const group = document.getElementById('rubroQuincenaGroup');
+      const sel = document.getElementById('rubroQuincenaSelect');
+      if (!group || !sel) return;
+      if (activeProfileMode !== 'personal') {
+        group.style.display = 'none';
+        sel.value = '';
+        return;
+      }
+      group.style.display = 'block';
+      const valid = ['', 'q1', 'q2', 'both'];
+      sel.value = valid.includes(selectedVal) ? selectedVal : '';
+    }
+
+    function getEffectiveRubroQuincena(r) {
+      if (!r) return '';
+      if (r.fromShared) {
+        const map = (state && state.sharedRubroQuincenas) || {};
+        const keyById = r.origId ? map[r.origId] : '';
+        const keyByName = map['name:' + normalizeTextSimple(r.name)];
+        return keyById || keyByName || '';
+      }
+      return r.quincena || '';
+    }
+
+    function getQuincenaMeta(q) {
+      if (q === 'q1') return { cls: 'q1', label: '1️⃣ 1ª Quincena', shortLabel: '1ª Q (1–15)' };
+      if (q === 'q2') return { cls: 'q2', label: '2️⃣ 2ª Quincena', shortLabel: '2ª Q (16–30)' };
+      if (q === 'both') return { cls: 'both', label: '🌗 Ambas (50/50)', shortLabel: 'Ambas Q' };
+      return { cls: '', label: '+ Quincena', shortLabel: 'Sin asignar' };
+    }
+
+    window.cycleRubroQuincena = function(rubroId, isFromShared, origId, rubroName, evt) {
+      if (evt) evt.stopPropagation();
+      if (activeProfileMode !== 'personal') return;
+      const order = ['', 'q1', 'q2', 'both'];
+      if (isFromShared) {
+        if (!state.sharedRubroQuincenas || typeof state.sharedRubroQuincenas !== 'object') {
+          state.sharedRubroQuincenas = {};
+        }
+        const curr = state.sharedRubroQuincenas[origId] || state.sharedRubroQuincenas['name:' + normalizeTextSimple(rubroName)] || '';
+        const next = order[(order.indexOf(curr) + 1) % order.length];
+        if (origId) state.sharedRubroQuincenas[origId] = next;
+        if (rubroName) state.sharedRubroQuincenas['name:' + normalizeTextSimple(rubroName)] = next;
+        state.updatedAt = Date.now();
+        saveState();
+      } else {
+        const ym = monthPicker.value;
+        const mConfig = getMonthConfig(ym);
+        const target = (mConfig.rubros || []).find(item => item.id === rubroId);
+        if (!target) return;
+        const curr = target.quincena || '';
+        const next = order[(order.indexOf(curr) + 1) % order.length];
+        target.quincena = next;
+        mConfig.updatedAt = Date.now();
+        propagateFixedRubrosForward(ym);
+        saveState();
+      }
     };
 
     window.switchToSharedProfile = async function() {
@@ -1841,6 +2010,7 @@
       if (typeof closeMqttClean === 'function') closeMqttClean();
       activeProfileMode = 'shared';
       activeRubroOwnerFilter = 'all';
+      activePersonalQuincenaFilter = 'all';
       activePin = couplePin;
       state = deepClone(defaultData);
       pcConnected = false;
@@ -1903,6 +2073,7 @@
         budget: Number(r.budget || 0),
         icon: r.icon || undefined,
         owner: r.owner || 'both',
+        quincena: r.quincena || '',
         fixed: true
       }));
       if (pinned.length > 0) return pinned;
@@ -2199,10 +2370,15 @@
         if (!deletedSet.has(s.id)) settleMap.set(s.id, s);
       });
 
+      const olderQuincenas = (newer === remoteSt ? localSt.sharedRubroQuincenas : remoteSt.sharedRubroQuincenas) || {};
+      const newerQuincenas = (newer === remoteSt ? remoteSt.sharedRubroQuincenas : localSt.sharedRubroQuincenas) || {};
+      const mergedQuincenas = { ...olderQuincenas, ...newerQuincenas };
+
       return {
         partners: newer.partners || ['Persona 1', 'Persona 2'],
         profileName: newer.profileName || localSt.profileName || remoteSt.profileName || undefined,
         linkedPartner: newer.linkedPartner || localSt.linkedPartner || remoteSt.linkedPartner || undefined,
+        sharedRubroQuincenas: Object.keys(mergedQuincenas).length > 0 ? mergedQuincenas : undefined,
         updatedAt: Math.max(localTime, remoteTime, Date.now()),
         deletedIds: Array.from(deletedSet),
         rubros: (newer.rubros || (activeProfileMode === 'personal' ? PERSONAL_DEFAULT_RUBROS : defaultRubrosTemplate)).filter(r => !deletedSet.has(r.id)),
@@ -2782,6 +2958,7 @@
       document.getElementById('rubroFixedChk').checked = true;
       renderEmojiPicker('💳');
       populateRubroOwnerSelect('both');
+      populateRubroQuincenaSelect(activePersonalQuincenaFilter === 'q1' || activePersonalQuincenaFilter === 'q2' ? activePersonalQuincenaFilter : '');
       document.getElementById('rubroModal').classList.add('open');
       setTimeout(() => document.getElementById('rubroSegment').focus(), 100);
     };
@@ -2799,6 +2976,7 @@
       document.getElementById('rubroFixedChk').checked = isRubroPinned(r);
       renderEmojiPicker(getRubroIcon(r));
       populateRubroOwnerSelect(r.owner || 'both');
+      populateRubroQuincenaSelect(r.quincena || '');
       document.getElementById('rubroModal').classList.add('open');
       setTimeout(() => {
         try {
@@ -2988,6 +3166,9 @@
       const chosenOwner = activeProfileMode === 'shared'
         ? (document.getElementById('rubroOwnerSelect').value || 'both')
         : 'both';
+      const chosenQuincena = activeProfileMode === 'personal'
+        ? (document.getElementById('rubroQuincenaSelect').value || '')
+        : '';
 
       if (editId) {
         const target = mConfig.rubros.find(r => r.id === editId);
@@ -2998,6 +3179,7 @@
           target.fixed = isFixed;
           target.icon = chosenIcon;
           target.owner = chosenOwner;
+          if (activeProfileMode === 'personal') target.quincena = chosenQuincena;
         }
       } else {
         const existing = mConfig.rubros.find(r => r.name.toLowerCase() === name.toLowerCase());
@@ -3007,6 +3189,7 @@
           existing.fixed = isFixed;
           existing.icon = chosenIcon;
           existing.owner = chosenOwner;
+          if (activeProfileMode === 'personal') existing.quincena = chosenQuincena;
         } else {
           mConfig.rubros.push({
             id: 'r_' + Date.now(),
@@ -3015,6 +3198,7 @@
             budget,
             icon: chosenIcon,
             owner: chosenOwner,
+            quincena: activeProfileMode === 'personal' ? chosenQuincena : '',
             fixed: isFixed
           });
         }
@@ -3520,7 +3704,7 @@
         }
       }
 
-      // 3. RENDER RUBROS GROUPED BY SEGMENT FOR THIS MONTH (Con filtro por responsable)
+      // 3. RENDER RUBROS GROUPED BY SEGMENT FOR THIS MONTH (Con filtro por responsable y división por quincena en perfil personal)
       const segGroups = {};
       const overList = [];
       const underList = [];
@@ -3533,11 +3717,29 @@
         const spent = isFromShared
           ? Number(r.sharedSpent || 0)
           : rExps.reduce((s, e) => s + Number(e.amount || 0), 0);
+        const spentQ1 = isFromShared
+          ? Number(r.sharedSpentQ1 || 0)
+          : rExps.filter(e => { const d = parseInt((e.date || '').split('-')[2], 10); return !isNaN(d) && d <= 15; }).reduce((s, e) => s + Number(e.amount || 0), 0);
+        const spentQ2 = isFromShared
+          ? Number(r.sharedSpentQ2 || 0)
+          : rExps.filter(e => { const d = parseInt((e.date || '').split('-')[2], 10); return !isNaN(d) && d > 15; }).reduce((s, e) => s + Number(e.amount || 0), 0);
         const diff = r.budget - spent;
         const pct = r.budget > 0 ? Math.min(100, Math.round((spent / r.budget) * 100)) : 100;
         const split = computePartnerSplit(rExps);
+        const effQuincena = activeProfileMode === 'personal' ? getEffectiveRubroQuincena(r) : '';
 
-        const enriched = { ...r, spent, diff, pct, whoMore: split.whoMore, p1Spent: split.p1, p2Spent: split.p2 };
+        const enriched = {
+          ...r,
+          spent,
+          spentQ1,
+          spentQ2,
+          diff,
+          pct,
+          effQuincena,
+          whoMore: split.whoMore,
+          p1Spent: split.p1,
+          p2Spent: split.p2
+        };
         allEnrichedRubros.push(enriched);
 
         if (spent === 0) missingList.push(enriched);
@@ -3546,6 +3748,7 @@
       });
 
       const filterBarEl = document.getElementById('rubrosOwnerFilterBar');
+      const quincenaPanelEl = document.getElementById('personalQuincenaPanel');
       const filterOptions = [];
       if (activeProfileMode === 'shared') {
         const p1 = state.partners[0] || 'Persona 1';
@@ -3559,6 +3762,10 @@
           { key: p1, label: `👤 ${p1}`, count: p1Count },
           { key: p2, label: `👤 ${p2}`, count: p2Count }
         );
+        if (quincenaPanelEl) {
+          quincenaPanelEl.style.display = 'none';
+          quincenaPanelEl.innerHTML = '';
+        }
       } else {
         const ownCount = allEnrichedRubros.filter(r => !r.fromShared).length;
         const fromSharedCount = allEnrichedRubros.filter(r => !!r.fromShared).length;
@@ -3567,6 +3774,85 @@
           { key: 'personal_own', label: '🔒 Privados', count: ownCount },
           { key: 'from_shared', label: '👥 De Compartido', count: fromSharedCount }
         );
+
+        // Panel exclusivo del Perfil Personal: División y filtro por 1ª y 2ª Quincena
+        if (quincenaPanelEl) {
+          let q1Budget = 0, q1Spent = 0, q1Count = 0;
+          let q2Budget = 0, q2Spent = 0, q2Count = 0;
+          let noneCount = 0;
+
+          allEnrichedRubros.forEach(r => {
+            const b = Number(r.budget || 0);
+            const q = r.effQuincena;
+            if (q === 'q1') {
+              q1Budget += b;
+              q1Spent += r.spent;
+              q1Count++;
+            } else if (q === 'q2') {
+              q2Budget += b;
+              q2Spent += r.spent;
+              q2Count++;
+            } else if (q === 'both') {
+              q1Budget += b / 2;
+              q2Budget += b / 2;
+              q1Spent += r.spentQ1;
+              q2Spent += r.spentQ2;
+              q1Count++;
+              q2Count++;
+            } else {
+              noneCount++;
+            }
+          });
+
+          const q1Rem = q1Budget - q1Spent;
+          const q2Rem = q2Budget - q2Spent;
+
+          quincenaPanelEl.style.display = 'block';
+          quincenaPanelEl.innerHTML = `
+            <div style="font-size:0.74rem;color:var(--text-secondary);margin-bottom:0.38rem;display:flex;justify-content:space-between;align-items:center;">
+              <span>🗓️ <strong style="color:var(--text);">División por Quincena</strong> (toca para filtrar)</span>
+              <span style="font-size:0.68rem;">Toca el botón de quincena en cada rubro</span>
+            </div>
+            <div class="quincena-summary-grid">
+              <div class="quincena-card ${activePersonalQuincenaFilter === 'q1' ? 'active' : ''}" onclick="setPersonalQuincenaFilter('q1')">
+                <div class="quincena-card-hdr">
+                  <span>1️⃣ 1ª Quincena</span>
+                  <span style="font-size:0.68rem;color:var(--text-secondary);">${q1Count} rubro${q1Count === 1 ? '' : 's'}</span>
+                </div>
+                <div class="quincena-card-val">${fmtMoney(q1Budget)}</div>
+                <div class="quincena-card-sub">
+                  Gastado: <strong style="color:var(--blue);">${fmtMoney(q1Spent)}</strong><br/>
+                  <strong style="color:${q1Rem >= 0 ? 'var(--green)' : 'var(--red)'};">${q1Rem >= 0 ? 'Falta: ' + fmtMoney(q1Rem) : 'Excedido: +' + fmtMoney(Math.abs(q1Rem))}</strong>
+                </div>
+              </div>
+              <div class="quincena-card ${activePersonalQuincenaFilter === 'q2' ? 'active' : ''}" onclick="setPersonalQuincenaFilter('q2')">
+                <div class="quincena-card-hdr">
+                  <span>2️⃣ 2ª Quincena</span>
+                  <span style="font-size:0.68rem;color:var(--text-secondary);">${q2Count} rubro${q2Count === 1 ? '' : 's'}</span>
+                </div>
+                <div class="quincena-card-val">${fmtMoney(q2Budget)}</div>
+                <div class="quincena-card-sub">
+                  Gastado: <strong style="color:var(--blue);">${fmtMoney(q2Spent)}</strong><br/>
+                  <strong style="color:${q2Rem >= 0 ? 'var(--green)' : 'var(--red)'};">${q2Rem >= 0 ? 'Falta: ' + fmtMoney(q2Rem) : 'Excedido: +' + fmtMoney(Math.abs(q2Rem))}</strong>
+                </div>
+              </div>
+            </div>
+            <div class="rubro-filter-bar" style="margin:0 0 0.35rem;">
+              <button type="button" class="rubro-filter-pill ${activePersonalQuincenaFilter === 'all' ? 'active' : ''}" onclick="setPersonalQuincenaFilter('all')">
+                <span>🗓️ Todo el mes</span><span class="rf-count">${allEnrichedRubros.length}</span>
+              </button>
+              <button type="button" class="rubro-filter-pill ${activePersonalQuincenaFilter === 'q1' ? 'active' : ''}" onclick="setPersonalQuincenaFilter('q1')">
+                <span>1️⃣ 1ª Quincena</span><span class="rf-count">${q1Count}</span>
+              </button>
+              <button type="button" class="rubro-filter-pill ${activePersonalQuincenaFilter === 'q2' ? 'active' : ''}" onclick="setPersonalQuincenaFilter('q2')">
+                <span>2️⃣ 2ª Quincena</span><span class="rf-count">${q2Count}</span>
+              </button>
+              <button type="button" class="rubro-filter-pill ${activePersonalQuincenaFilter === 'none' ? 'active' : ''}" onclick="setPersonalQuincenaFilter('none')">
+                <span>⚪ Sin asignar</span><span class="rf-count">${noneCount}</span>
+              </button>
+            </div>
+          `;
+        }
       }
 
       if (!filterOptions.some(o => o.key === activeRubroOwnerFilter)) {
@@ -3586,23 +3872,44 @@
       }
 
       const filteredRubros = allEnrichedRubros.filter(r => {
-        if (activeRubroOwnerFilter === 'all') return true;
-        if (activeProfileMode === 'shared') {
-          if (activeRubroOwnerFilter === 'both') return !r.owner || r.owner === 'both';
-          return r.owner === activeRubroOwnerFilter;
+        if (activeRubroOwnerFilter !== 'all') {
+          if (activeProfileMode === 'shared') {
+            if (activeRubroOwnerFilter === 'both' && r.owner && r.owner !== 'both') return false;
+            if (activeRubroOwnerFilter !== 'both' && r.owner !== activeRubroOwnerFilter) return false;
+          } else {
+            if (activeRubroOwnerFilter === 'personal_own' && r.fromShared) return false;
+            if (activeRubroOwnerFilter === 'from_shared' && !r.fromShared) return false;
+          }
         }
-        if (activeRubroOwnerFilter === 'personal_own') return !r.fromShared;
-        if (activeRubroOwnerFilter === 'from_shared') return !!r.fromShared;
+        if (activeProfileMode === 'personal' && activePersonalQuincenaFilter !== 'all') {
+          const q = r.effQuincena;
+          if (activePersonalQuincenaFilter === 'q1') return q === 'q1' || q === 'both';
+          if (activePersonalQuincenaFilter === 'q2') return q === 'q2' || q === 'both';
+          if (activePersonalQuincenaFilter === 'none') return !q;
+        }
         return true;
       });
 
-      // Si hay un filtro activo en Rubros, actualizar la barra de resumen de Rubros con los totales exactos de ese filtro
-      if (activeRubroOwnerFilter !== 'all') {
-        const fBudget = filteredRubros.reduce((s, r) => s + Number(r.budget || 0), 0);
-        const fSpent = filteredRubros.reduce((s, r) => s + Number(r.spent || 0), 0);
+      const isSingleQuincenaFilter = activeProfileMode === 'personal' && (activePersonalQuincenaFilter === 'q1' || activePersonalQuincenaFilter === 'q2');
+      const getItemEffectiveBudget = (r) => (isSingleQuincenaFilter && r.effQuincena === 'both') ? (Number(r.budget || 0) / 2) : Number(r.budget || 0);
+      const getItemEffectiveSpent = (r) => {
+        if (isSingleQuincenaFilter && r.effQuincena === 'both') {
+          return activePersonalQuincenaFilter === 'q1' ? Number(r.spentQ1 || 0) : Number(r.spentQ2 || 0);
+        }
+        return Number(r.spent || 0);
+      };
+
+      // Si hay un filtro activo en Rubros (responsable o quincena), actualizar la barra de resumen de Rubros con los totales exactos
+      if (activeRubroOwnerFilter !== 'all' || (activeProfileMode === 'personal' && activePersonalQuincenaFilter !== 'all')) {
+        const fBudget = filteredRubros.reduce((s, r) => s + getItemEffectiveBudget(r), 0);
+        const fSpent = filteredRubros.reduce((s, r) => s + getItemEffectiveSpent(r), 0);
         const fRem = fBudget - fSpent;
         const fPct = fBudget > 0 ? Math.round((fSpent / fBudget) * 100) : 0;
         const activeOpt = filterOptions.find(o => o.key === activeRubroOwnerFilter);
+        const qTag = activeProfileMode === 'personal' && activePersonalQuincenaFilter !== 'all'
+          ? (activePersonalQuincenaFilter === 'q1' ? '1️⃣ 1ª Quincena' : (activePersonalQuincenaFilter === 'q2' ? '2️⃣ 2ª Quincena' : '⚪ Sin asignar'))
+          : '';
+        const filterTag = [activeRubroOwnerFilter !== 'all' && activeOpt ? activeOpt.label : '', qTag].filter(Boolean).join(' · ');
         document.getElementById('rubrosBudgetTotal').textContent = fmtMoney(fBudget);
         document.getElementById('rubrosSpentTotal').textContent = fmtMoney(fSpent);
         document.getElementById('rubrosPctHint').textContent = `${fPct}% usado`;
@@ -3613,7 +3920,7 @@
         diffHintElF.textContent = fRem >= 0 ? 'Falta para meta' : 'Excedido por';
         diffHintElF.style.color = fRem >= 0 ? 'var(--green)' : 'var(--red)';
         document.getElementById('rubrosCount').textContent =
-          `${filteredRubros.length} rubro${filteredRubros.length === 1 ? '' : 's'} • ${activeOpt ? activeOpt.label : ''}`;
+          `${filteredRubros.length} rubro${filteredRubros.length === 1 ? '' : 's'}${filterTag ? ' • ' + filterTag : ''}`;
       }
 
       filteredRubros.forEach(enriched => {
@@ -3624,21 +3931,24 @@
       const rubrosListEl = document.getElementById('rubrosGroupedList');
       if (filteredRubros.length === 0) {
         const activeOpt = filterOptions.find(o => o.key === activeRubroOwnerFilter);
-        const filterLabel = activeOpt ? activeOpt.label : activeRubroOwnerFilter;
+        const qTag = activeProfileMode === 'personal' && activePersonalQuincenaFilter !== 'all'
+          ? (activePersonalQuincenaFilter === 'q1' ? '1ª Quincena' : (activePersonalQuincenaFilter === 'q2' ? '2ª Quincena' : 'Sin asignar'))
+          : '';
+        const filterLabel = [activeRubroOwnerFilter !== 'all' && activeOpt ? activeOpt.label : '', qTag].filter(Boolean).join(' · ') || 'este filtro';
         rubrosListEl.innerHTML = `
           <div class="card-list" style="margin-top:0.5rem;">
             <div class="tc-card" style="flex-direction:column;align-items:center;text-align:center;gap:0.55rem;padding:1.25rem 1rem;">
               <div style="font-size:1.6rem;">🔍</div>
               <div class="tc-title">No hay rubros en "${filterLabel}"</div>
-              <div class="tc-sub" style="white-space:normal;">Toca cualquier rubro para asignarlo a un responsable, o crea uno nuevo.</div>
-              <button type="button" class="rubro-filter-pill active" style="margin-top:0.25rem;" onclick="setRubroOwnerFilter('all')">Ver todos los rubros</button>
+              <div class="tc-sub" style="white-space:normal;">${activeProfileMode === 'personal' ? 'Toca el botón "+ Quincena" en cualquier rubro para asignarlo a la 1ª o 2ª quincena, o crea uno nuevo.' : 'Toca cualquier rubro para asignarlo a un responsable, o crea uno nuevo.'}</div>
+              <button type="button" class="rubro-filter-pill active" style="margin-top:0.25rem;" onclick="activeRubroOwnerFilter='all'; activePersonalQuincenaFilter='all'; renderAll();">Ver todos los rubros</button>
             </div>
           </div>
         `;
       } else {
       rubrosListEl.innerHTML = Object.entries(segGroups).map(([seg, items]) => {
-        const segBudget = items.reduce((s, i) => s + Number(i.budget || 0), 0);
-        const segSpent = items.reduce((s, i) => s + Number(i.spent || 0), 0);
+        const segBudget = items.reduce((s, i) => s + getItemEffectiveBudget(i), 0);
+        const segSpent = items.reduce((s, i) => s + getItemEffectiveSpent(i), 0);
         const segDiff = segBudget - segSpent;
         const segDiffTxt = segDiff >= 0
           ? `Falta: ${fmtMoney(segDiff)}`
@@ -3650,13 +3960,23 @@
           </div>
           <div class="card-list">
             ${items.map(r => {
-              const barColor = r.spent > r.budget
+              const effBudget = getItemEffectiveBudget(r);
+              const effSpent = getItemEffectiveSpent(r);
+              const effDiff = effBudget - effSpent;
+              const effPct = effBudget > 0 ? Math.min(100, Math.round((effSpent / effBudget) * 100)) : 100;
+              const barColor = effSpent > effBudget
                 ? 'var(--red)'
-                : (r.spent >= r.budget * 0.85 ? 'var(--orange)' : 'var(--blue)');
-              const diffColor = r.diff >= 0 ? 'var(--green)' : 'var(--red)';
-              const diffLabel = r.diff >= 0
-                ? `Falta: ${fmtMoney(r.diff)}`
-                : `Excedido: +${fmtMoney(Math.abs(r.diff))}`;
+                : (effSpent >= effBudget * 0.85 ? 'var(--orange)' : 'var(--blue)');
+              const diffColor = effDiff >= 0 ? 'var(--green)' : 'var(--red)';
+              const diffLabel = effDiff >= 0
+                ? `Falta: ${fmtMoney(effDiff)}`
+                : `Excedido: +${fmtMoney(Math.abs(effDiff))}`;
+              const safeRubroName = String(r.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+              const qMeta = getQuincenaMeta(r.effQuincena);
+              const quincenaBadgeHtml = activeProfileMode === 'personal'
+                ? `<button type="button" class="quincena-pill-btn ${qMeta.cls}" onclick="cycleRubroQuincena('${r.id}', ${!!r.fromShared}, '${r.origId || ''}', '${safeRubroName}', event)" title="Toca para cambiar quincena (1ª Quincena / 2ª Quincena / Ambas)">${qMeta.label}</button>`
+                : '';
+              const metaPrefix = (isSingleQuincenaFilter && r.effQuincena === 'both') ? 'Meta (50% Q): ' : 'Meta: ';
 
               if (r.fromShared) {
                 return `
@@ -3664,14 +3984,14 @@
                     <div class="tc-left">
                       <div class="tc-icon">${getRubroIcon(r)}</div>
                       <div class="tc-info">
-                        <div class="tc-title">${r.name} <span style="font-size:0.64rem;padding:0.1rem 0.42rem;border-radius:999px;background:rgba(10,132,255,0.18);color:var(--blue);font-weight:700;margin-left:0.25rem;vertical-align:middle;">👥 Asignado (Compartido)</span></div>
+                        <div class="tc-title">${r.name} <span style="font-size:0.64rem;padding:0.1rem 0.42rem;border-radius:999px;background:rgba(10,132,255,0.18);color:var(--blue);font-weight:700;margin-left:0.25rem;vertical-align:middle;">👥 Asignado</span>${quincenaBadgeHtml}</div>
                         <div class="rubro-metrics-row">
-                          <span class="rubro-metric-pill">Meta: <strong style="color:var(--text);">${fmtMoney(r.budget)}</strong></span>
-                          <span class="rubro-metric-pill">Gastado: <strong style="color:var(--blue);">${fmtMoney(r.spent)}</strong></span>
+                          <span class="rubro-metric-pill">${metaPrefix}<strong style="color:var(--text);">${fmtMoney(effBudget)}</strong></span>
+                          <span class="rubro-metric-pill">Gastado: <strong style="color:var(--blue);">${fmtMoney(effSpent)}</strong></span>
                           <span class="rubro-metric-pill" style="color:${diffColor};"><strong>${diffLabel}</strong></span>
                         </div>
                         <div class="mini-progress">
-                          <div class="mini-progress-fill" style="width:${r.pct}%;background:${barColor};"></div>
+                          <div class="mini-progress-fill" style="width:${effPct}%;background:${barColor};"></div>
                         </div>
                       </div>
                     </div>
@@ -3684,18 +4004,18 @@
                 ? `<span style="font-size:0.64rem;padding:0.1rem 0.4rem;border-radius:999px;background:rgba(191,90,242,0.18);color:#d896ff;font-weight:700;margin-left:0.25rem;vertical-align:middle;">👤 ${r.owner}</span>`
                 : '';
               return `
-                <div class="tc-card clickable" onclick="openEditRubroModal('${r.id}')" title="Toca para editar la cantidad, ícono o responsable de este rubro">
+                <div class="tc-card clickable" onclick="openEditRubroModal('${r.id}')" title="Toca para editar la cantidad, ícono${activeProfileMode === 'personal' ? ' o quincena' : ' o responsable'} de este rubro">
                   <div class="tc-left">
                     <div class="tc-icon">${getRubroIcon(r)}</div>
                     <div class="tc-info">
-                      <div class="tc-title">${r.name} ${pinned ? '<span style="font-size:0.65rem;padding:0.1rem 0.42rem;border-radius:999px;background:rgba(48,209,88,0.16);color:var(--green);font-weight:700;margin-left:0.25rem;vertical-align:middle;">📌 Fijo</span>' : '<span style="font-size:0.64rem;padding:0.1rem 0.38rem;border-radius:999px;background:rgba(142,142,147,0.15);color:var(--text-secondary);font-weight:600;margin-left:0.25rem;vertical-align:middle;">Solo este mes</span>'}${ownerBadge}</div>
+                      <div class="tc-title">${r.name} ${pinned ? '<span style="font-size:0.65rem;padding:0.1rem 0.42rem;border-radius:999px;background:rgba(48,209,88,0.16);color:var(--green);font-weight:700;margin-left:0.25rem;vertical-align:middle;">📌 Fijo</span>' : '<span style="font-size:0.64rem;padding:0.1rem 0.38rem;border-radius:999px;background:rgba(142,142,147,0.15);color:var(--text-secondary);font-weight:600;margin-left:0.25rem;vertical-align:middle;">Solo este mes</span>'}${ownerBadge}${quincenaBadgeHtml}</div>
                       <div class="rubro-metrics-row">
-                        <span class="rubro-metric-pill">Meta: <strong style="color:var(--text);">${fmtMoney(r.budget)}</strong></span>
-                        <span class="rubro-metric-pill">Gastado: <strong style="color:var(--blue);">${fmtMoney(r.spent)}</strong></span>
+                        <span class="rubro-metric-pill">${metaPrefix}<strong style="color:var(--text);">${fmtMoney(effBudget)}</strong></span>
+                        <span class="rubro-metric-pill">Gastado: <strong style="color:var(--blue);">${fmtMoney(effSpent)}</strong></span>
                         <span class="rubro-metric-pill" style="color:${diffColor};"><strong>${diffLabel}</strong></span>
                       </div>
                       <div class="mini-progress">
-                        <div class="mini-progress-fill" style="width:${r.pct}%;background:${barColor};"></div>
+                        <div class="mini-progress-fill" style="width:${effPct}%;background:${barColor};"></div>
                       </div>
                     </div>
                   </div>
@@ -4842,6 +5162,7 @@
       if (typeof closeMqttClean === 'function') closeMqttClean();
       activeProfileMode = 'personal';
       activeRubroOwnerFilter = 'all';
+      activePersonalQuincenaFilter = 'all';
       activePin = pPin;
       pcConnected = false;
       cloudConnected = false;
