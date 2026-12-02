@@ -566,6 +566,53 @@
       background: var(--card-elevated);
     }
 
+    .rubro-filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.42rem;
+      margin: 0.25rem 0 0.75rem;
+      align-items: center;
+    }
+
+    .rubro-filter-pill {
+      background: var(--card);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.42rem 0.78rem;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.32rem;
+      touch-action: manipulation;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .rubro-filter-pill:hover {
+      background: var(--card-elevated);
+      color: var(--text);
+    }
+
+    .rubro-filter-pill.active {
+      background: var(--blue);
+      color: #ffffff;
+      border-color: var(--blue);
+    }
+
+    .rubro-filter-pill .rf-count {
+      font-size: 0.7rem;
+      padding: 0.06rem 0.38rem;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .rubro-filter-pill.active .rf-count {
+      background: rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+    }
+
     .chart-card {
       background: var(--card);
       border-radius: 14px;
@@ -1124,6 +1171,8 @@
       <div style="font-size:0.76rem;color:var(--text-secondary);text-align:center;margin-bottom:0.5rem;">
         💡 Los valores de cada rubro se guardan por separado para cada mes. Toca un rubro o <strong>✏️</strong> para editarlo.
       </div>
+
+      <div id="rubrosOwnerFilterBar" class="rubro-filter-bar" aria-label="Filtrar rubros por responsable"></div>
 
       <div id="rubrosGroupedList"></div>
     </div>
@@ -1780,10 +1829,18 @@
       }, 100);
     };
 
+    let activeRubroOwnerFilter = 'all';
+
+    window.setRubroOwnerFilter = function(filterVal) {
+      activeRubroOwnerFilter = filterVal || 'all';
+      renderAll();
+    };
+
     window.switchToSharedProfile = async function() {
       if (activeProfileMode === 'shared') return;
       if (typeof closeMqttClean === 'function') closeMqttClean();
       activeProfileMode = 'shared';
+      activeRubroOwnerFilter = 'all';
       activePin = couplePin;
       state = deepClone(defaultData);
       pcConnected = false;
@@ -3463,11 +3520,12 @@
         }
       }
 
-      // 3. RENDER RUBROS GROUPED BY SEGMENT FOR THIS MONTH
+      // 3. RENDER RUBROS GROUPED BY SEGMENT FOR THIS MONTH (Con filtro por responsable)
       const segGroups = {};
       const overList = [];
       const underList = [];
       const missingList = [];
+      const allEnrichedRubros = [];
 
       displayRubros.forEach(r => {
         const isFromShared = !!r.fromShared;
@@ -3480,15 +3538,105 @@
         const split = computePartnerSplit(rExps);
 
         const enriched = { ...r, spent, diff, pct, whoMore: split.whoMore, p1Spent: split.p1, p2Spent: split.p2 };
-        if (!segGroups[r.segment]) segGroups[r.segment] = [];
-        segGroups[r.segment].push(enriched);
+        allEnrichedRubros.push(enriched);
 
         if (spent === 0) missingList.push(enriched);
         else if (spent > r.budget) overList.push(enriched);
         else underList.push(enriched);
       });
 
-      document.getElementById('rubrosGroupedList').innerHTML = Object.entries(segGroups).map(([seg, items]) => {
+      const filterBarEl = document.getElementById('rubrosOwnerFilterBar');
+      const filterOptions = [];
+      if (activeProfileMode === 'shared') {
+        const p1 = state.partners[0] || 'Persona 1';
+        const p2 = state.partners[1] || 'Persona 2';
+        const sharedCount = allEnrichedRubros.filter(r => !r.owner || r.owner === 'both').length;
+        const p1Count = allEnrichedRubros.filter(r => r.owner === p1).length;
+        const p2Count = allEnrichedRubros.filter(r => r.owner === p2).length;
+        filterOptions.push(
+          { key: 'all', label: '📋 Todos', count: allEnrichedRubros.length },
+          { key: 'both', label: '👥 Compartidos', count: sharedCount },
+          { key: p1, label: `👤 ${p1}`, count: p1Count },
+          { key: p2, label: `👤 ${p2}`, count: p2Count }
+        );
+      } else {
+        const ownCount = allEnrichedRubros.filter(r => !r.fromShared).length;
+        const fromSharedCount = allEnrichedRubros.filter(r => !!r.fromShared).length;
+        filterOptions.push(
+          { key: 'all', label: '📋 Todos', count: allEnrichedRubros.length },
+          { key: 'personal_own', label: '🔒 Privados', count: ownCount },
+          { key: 'from_shared', label: '👥 De Compartido', count: fromSharedCount }
+        );
+      }
+
+      if (!filterOptions.some(o => o.key === activeRubroOwnerFilter)) {
+        activeRubroOwnerFilter = 'all';
+      }
+
+      if (filterBarEl) {
+        filterBarEl.innerHTML = '';
+        filterOptions.forEach(opt => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'rubro-filter-pill' + (activeRubroOwnerFilter === opt.key ? ' active' : '');
+          btn.innerHTML = `<span>${opt.label}</span><span class="rf-count">${opt.count}</span>`;
+          btn.addEventListener('click', () => setRubroOwnerFilter(opt.key));
+          filterBarEl.appendChild(btn);
+        });
+      }
+
+      const filteredRubros = allEnrichedRubros.filter(r => {
+        if (activeRubroOwnerFilter === 'all') return true;
+        if (activeProfileMode === 'shared') {
+          if (activeRubroOwnerFilter === 'both') return !r.owner || r.owner === 'both';
+          return r.owner === activeRubroOwnerFilter;
+        }
+        if (activeRubroOwnerFilter === 'personal_own') return !r.fromShared;
+        if (activeRubroOwnerFilter === 'from_shared') return !!r.fromShared;
+        return true;
+      });
+
+      // Si hay un filtro activo en Rubros, actualizar la barra de resumen de Rubros con los totales exactos de ese filtro
+      if (activeRubroOwnerFilter !== 'all') {
+        const fBudget = filteredRubros.reduce((s, r) => s + Number(r.budget || 0), 0);
+        const fSpent = filteredRubros.reduce((s, r) => s + Number(r.spent || 0), 0);
+        const fRem = fBudget - fSpent;
+        const fPct = fBudget > 0 ? Math.round((fSpent / fBudget) * 100) : 0;
+        const activeOpt = filterOptions.find(o => o.key === activeRubroOwnerFilter);
+        document.getElementById('rubrosBudgetTotal').textContent = fmtMoney(fBudget);
+        document.getElementById('rubrosSpentTotal').textContent = fmtMoney(fSpent);
+        document.getElementById('rubrosPctHint').textContent = `${fPct}% usado`;
+        const remElF = document.getElementById('rubrosRemaining');
+        remElF.textContent = fRem >= 0 ? fmtMoney(fRem) : '-' + fmtMoney(Math.abs(fRem));
+        remElF.style.color = fRem < 0 ? 'var(--red)' : 'var(--green)';
+        const diffHintElF = document.getElementById('rubrosDiffHint');
+        diffHintElF.textContent = fRem >= 0 ? 'Falta para meta' : 'Excedido por';
+        diffHintElF.style.color = fRem >= 0 ? 'var(--green)' : 'var(--red)';
+        document.getElementById('rubrosCount').textContent =
+          `${filteredRubros.length} rubro${filteredRubros.length === 1 ? '' : 's'} • ${activeOpt ? activeOpt.label : ''}`;
+      }
+
+      filteredRubros.forEach(enriched => {
+        if (!segGroups[enriched.segment]) segGroups[enriched.segment] = [];
+        segGroups[enriched.segment].push(enriched);
+      });
+
+      const rubrosListEl = document.getElementById('rubrosGroupedList');
+      if (filteredRubros.length === 0) {
+        const activeOpt = filterOptions.find(o => o.key === activeRubroOwnerFilter);
+        const filterLabel = activeOpt ? activeOpt.label : activeRubroOwnerFilter;
+        rubrosListEl.innerHTML = `
+          <div class="card-list" style="margin-top:0.5rem;">
+            <div class="tc-card" style="flex-direction:column;align-items:center;text-align:center;gap:0.55rem;padding:1.25rem 1rem;">
+              <div style="font-size:1.6rem;">🔍</div>
+              <div class="tc-title">No hay rubros en "${filterLabel}"</div>
+              <div class="tc-sub" style="white-space:normal;">Toca cualquier rubro para asignarlo a un responsable, o crea uno nuevo.</div>
+              <button type="button" class="rubro-filter-pill active" style="margin-top:0.25rem;" onclick="setRubroOwnerFilter('all')">Ver todos los rubros</button>
+            </div>
+          </div>
+        `;
+      } else {
+      rubrosListEl.innerHTML = Object.entries(segGroups).map(([seg, items]) => {
         const segBudget = items.reduce((s, i) => s + Number(i.budget || 0), 0);
         const segSpent = items.reduce((s, i) => s + Number(i.spent || 0), 0);
         const segDiff = segBudget - segSpent;
@@ -3562,6 +3710,7 @@
           </div>
         `;
       }).join('');
+      }
 
       // 4. RENDER ANÁLISIS DEL MES (Con barras interactivas al tocar o pasar el dedo/mouse)
       const [year, month] = selectedMonth.split('-').map(Number);
@@ -4692,6 +4841,7 @@
       closeModals();
       if (typeof closeMqttClean === 'function') closeMqttClean();
       activeProfileMode = 'personal';
+      activeRubroOwnerFilter = 'all';
       activePin = pPin;
       pcConnected = false;
       cloudConnected = false;

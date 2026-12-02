@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finanzas-hogar-v11';
+const CACHE_NAME = 'finanzas-hogar-v12';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e) => {
