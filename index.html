@@ -1030,7 +1030,7 @@
       <div id="expensesGroupedList"></div>
     </div>
 
-    <!-- VIEW 2: BALANCES (Who owes whom) -->
+    <!-- VIEW 2: BALANCES (Who owes whom — Con arrastre automático de meses anteriores) -->
     <div id="view-balances" class="view-section">
       <div class="balance-banner">
         <div class="balance-emoji" id="balanceEmoji">🤑</div>
@@ -1040,16 +1040,24 @@
         </div>
       </div>
 
-      <button class="reimburse-btn-card" onclick="openExpenseModal()">
-        + Registrar Nuevo Gasto Compartido
-      </button>
+      <div id="balanceCarryoverCard" style="margin-bottom:0.75rem;"></div>
+
+      <div id="balanceActionRow" style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;margin-bottom:0.9rem;">
+        <button class="reimburse-btn-card" style="margin:0;" onclick="openExpenseModal()">
+          + Nuevo Gasto
+        </button>
+        <button class="reimburse-btn-card" id="settleDebtBtn" style="margin:0;color:var(--green);border-color:rgba(48,209,88,0.35);" onclick="openSettlementModal()">
+          💸 Abonar / Saldar Deuda
+        </button>
+      </div>
 
       <div class="group-header">
-        <span>Balances</span>
-        <span class="sub">Aportes 50/50 del mes</span>
+        <span id="balancesGroupTitle">Balances Acumulados</span>
+        <span class="sub" id="balancesGroupSub">Incluye arrastre de meses anteriores</span>
       </div>
 
       <div class="card-list" id="balancesList"></div>
+      <div id="settlementsSection" style="margin-top:0.85rem;"></div>
     </div>
 
     <!-- VIEW 3: RUBROS Y SEGMENTOS (Monthly Budgets) -->
@@ -1077,7 +1085,7 @@
           + Nuevo Rubro
         </button>
         <button class="reimburse-btn-card" id="syncFixedRubrosBtn" style="margin:0;color:var(--green);border-color:rgba(48,209,88,0.3);" onclick="syncFixedRubrosFromPrevMonth()">
-          📌 Traer 6 Fijos del Mes Ant.
+          📌 Traer Fijos del Mes Ant.
         </button>
       </div>
 
@@ -1222,6 +1230,10 @@
           <label id="rubroBudgetLabel">Cantidad / Presupuesto en este Mes ($)</label>
           <input type="number" id="rubroBudget" class="field-input" min="0" step="any" placeholder="600000" required />
         </div>
+        <label style="display:flex;align-items:center;gap:0.55rem;padding:0.65rem 0.8rem;border-radius:12px;background:rgba(48,209,88,0.1);border:1px solid rgba(48,209,88,0.28);margin-bottom:0.85rem;cursor:pointer;font-size:0.84rem;color:var(--text);">
+          <input type="checkbox" id="rubroFixedChk" checked style="width:18px;height:18px;accent-color:var(--green);flex-shrink:0;" />
+          <span><strong>📌 Fijar este rubro mes a mes</strong><br/><span style="font-size:0.72rem;color:var(--text-secondary);">Se mantendrá automáticamente al pasar al siguiente mes</span></span>
+        </label>
         <button type="submit" class="primary-btn">Guardar en este Mes</button>
       </form>
     </div>
@@ -1313,6 +1325,46 @@
       <p style="font-size:0.72rem;color:var(--text-muted);margin-top:0.85rem;text-align:center;">
         Al volver a <strong>👥 Compartido</strong>, tu perfil privado se bloquea automáticamente.
       </p>
+    </div>
+  </div>
+
+  <!-- MODAL 6: REGISTRAR PAGO / ABONO DE DEUDA ENTRE PAREJA -->
+  <div class="modal-backdrop" id="settlementModal">
+    <div class="modal-sheet">
+      <div class="sheet-header">
+        <h3>💸 Registrar Pago / Abono de Deuda</h3>
+        <button class="sheet-close" onclick="closeModals()">✕</button>
+      </div>
+      <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:0.85rem;line-height:1.4;">
+        Usa esto cuando uno le transfiera o pague dinero al otro para reducir o saldar la deuda acumulada. No altera sus presupuestos ni rubros del mes.
+      </p>
+      <form id="settlementForm">
+        <div class="field-row">
+          <div class="field-group">
+            <label>¿Quién pagó / transfirió?</label>
+            <select id="settleFrom" class="field-input" required></select>
+          </div>
+          <div class="field-group">
+            <label>¿A quién le pagó?</label>
+            <select id="settleTo" class="field-input" required></select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field-group">
+            <label>Monto pagado ($)</label>
+            <input type="number" id="settleAmount" class="field-input" min="1" step="any" placeholder="150000" required />
+          </div>
+          <div class="field-group">
+            <label>Fecha</label>
+            <input type="date" id="settleDate" class="field-input" required />
+          </div>
+        </div>
+        <div class="field-group">
+          <label>Nota (opcional)</label>
+          <input type="text" id="settleNote" class="field-input" placeholder="Ej. Transferencia deuda de Noviembre" />
+        </div>
+        <button type="submit" class="primary-btn" style="background:var(--green);color:#000;">✅ Guardar Pago de Deuda</button>
+      </form>
     </div>
   </div>
 
@@ -1518,7 +1570,7 @@
           heroIcon.classList.add('personal-mode');
         }
         if (heroTitle) heroTitle.textContent = state.profileName || personalProfileTitle || 'Mis Finanzas Personales';
-        if (syncFixedBtn) syncFixedBtn.style.display = 'none';
+        if (syncFixedBtn) syncFixedBtn.style.display = 'block';
       } else {
         if (btnShared) btnShared.className = 'profile-pill active-shared';
         if (btnPersonal) btnPersonal.className = 'profile-pill';
@@ -1603,27 +1655,28 @@
       return !!matchFixedRubroDef(rubroName);
     }
 
+    // Determina si un rubro está fijado para mantenerse mes a mes (respeta la decisión del usuario)
+    function isRubroPinned(r) {
+      if (!r) return false;
+      if (typeof r.fixed === 'boolean') return r.fixed;
+      return activeProfileMode === 'personal' ? true : isFixedRubro(r.name);
+    }
+
     function buildFixedRubrosFromSource(sourceRubros) {
       const list = Array.isArray(sourceRubros) ? sourceRubros : [];
-      return FIXED_RECURRING_RUBROS.map(def => {
-        const found = list.find(r => def.match(normalizeTextSimple(r.name)));
-        if (found) {
-          return {
-            id: found.id,
-            segment: found.segment || def.segment,
-            name: found.name,
-            budget: Number(found.budget || 0),
-            fixed: true
-          };
-        }
-        return {
-          id: def.defaultId,
-          segment: def.segment,
-          name: def.name,
-          budget: def.defaultBudget,
-          fixed: true
-        };
-      });
+      const pinned = list.filter(r => isRubroPinned(r)).map(r => ({
+        id: r.id,
+        segment: r.segment || 'General',
+        name: r.name,
+        budget: Number(r.budget || 0),
+        fixed: true
+      }));
+      if (pinned.length > 0) return pinned;
+      // Si el mes anterior no tenía rubros fijados, iniciar con plantilla base solo si la lista original estaba vacía
+      if (list.length === 0) {
+        return deepClone(activeProfileMode === 'personal' ? PERSONAL_DEFAULT_RUBROS : defaultRubrosTemplate);
+      }
+      return [];
     }
 
     const defaultRubrosTemplate = FIXED_RECURRING_RUBROS.map(def => ({
@@ -1641,7 +1694,8 @@
       rubros: deepClone(defaultRubrosTemplate),
       customMonthlyBudget: null,
       monthlyConfigs: {},
-      expenses: []
+      expenses: [],
+      settlements: []
     };
 
     let state = deepClone(defaultData);
@@ -1769,29 +1823,9 @@
       if (!state.monthlyConfigs[ym]) {
         const existingMonths = Object.keys(state.monthlyConfigs).sort();
         const prevYm = getPrevMonthStr(ym);
-
-        if (activeProfileMode === 'personal') {
-          let sourcePersonal = PERSONAL_DEFAULT_RUBROS;
-          if (state.monthlyConfigs[prevYm]) {
-            sourcePersonal = state.monthlyConfigs[prevYm].rubros;
-          } else if (existingMonths.length > 0) {
-            const prevMonths = existingMonths.filter(m => m < ym);
-            const refMonth = prevMonths.length > 0 ? prevMonths[prevMonths.length - 1] : existingMonths[existingMonths.length - 1];
-            sourcePersonal = state.monthlyConfigs[refMonth].rubros;
-          }
-          state.monthlyConfigs[ym] = {
-            updatedAt: Date.now(),
-            autoInherited: true,
-            rubros: deepClone(sourcePersonal),
-            customMonthlyBudget: null
-          };
-          return state.monthlyConfigs[ym];
-        }
-
-        let sourceRubros = defaultRubrosTemplate;
+        let sourceRubros = activeProfileMode === 'personal' ? PERSONAL_DEFAULT_RUBROS : defaultRubrosTemplate;
 
         if (state.monthlyConfigs[prevYm]) {
-          // Toma como referencia el mes inmediatamente anterior (ej. Dic <- Nov, Ene <- Dic)
           sourceRubros = state.monthlyConfigs[prevYm].rubros;
         } else if (existingMonths.length > 0) {
           const prevMonths = existingMonths.filter(m => m < ym);
@@ -1801,7 +1835,7 @@
           sourceRubros = state.rubros;
         }
 
-        // Heredar ÚNICAMENTE los 6 rubros fijos con su presupuesto exacto del mes anterior
+        // Heredar únicamente los rubros fijados por el usuario del mes anterior con su presupuesto
         state.monthlyConfigs[ym] = {
           updatedAt: Date.now(),
           autoInherited: true,
@@ -1812,9 +1846,8 @@
       return state.monthlyConfigs[ym];
     }
 
-    // Propaga cambios de los 6 rubros fijos hacia meses futuros que aún sean heredados automáticamente y sin gastos
+    // Propaga cambios de los rubros fijados hacia meses futuros que aún sean heredados automáticamente y sin gastos
     function propagateFixedRubrosForward(fromYm) {
-      if (activeProfileMode !== 'shared') return;
       const futureMonths = Object.keys(state.monthlyConfigs || {})
         .filter(m => m > fromYm)
         .sort();
@@ -1832,7 +1865,7 @@
       });
     }
 
-    // Botón manual en la pestaña Rubros para traer los 6 rubros fijos y sus presupuestos exactos del mes inmediatamente anterior
+    // Botón manual en la pestaña Rubros para traer los rubros fijados (📌) del mes anterior
     window.syncFixedRubrosFromPrevMonth = function() {
       const ym = monthPicker.value;
       const prevYm = getPrevMonthStr(ym);
@@ -1841,21 +1874,7 @@
       const refYm = prevConfig ? prevYm : (existingMonths.length > 0 ? existingMonths[existingMonths.length - 1] : null);
 
       if (!refYm) {
-        // Si no hay mes anterior configurado, asegurar los 6 rubros fijos en el mes actual
-        const curr = getMonthConfig(ym);
-        const existingFixedKeys = new Set();
-        curr.rubros.forEach(r => {
-          const def = matchFixedRubroDef(r.name);
-          if (def) existingFixedKeys.add(def.key);
-        });
-        FIXED_RECURRING_RUBROS.forEach(def => {
-          if (!existingFixedKeys.has(def.key)) {
-            curr.rubros.push({ id: def.defaultId, segment: def.segment, name: def.name, budget: def.defaultBudget, fixed: true });
-          }
-        });
-        curr.updatedAt = Date.now();
-        saveState();
-        alert(`✅ Se agregaron los 6 rubros fijos en ${fmtMonthName(ym)}.`);
+        alert(`No hay un mes anterior configurado antes de ${fmtMonthName(ym)}. Fija los rubros que desees con el botón 📌 en este mes.`);
         return;
       }
 
@@ -1863,20 +1882,23 @@
       const fixedFromPrev = buildFixedRubrosFromSource(refRubros);
       const currConfig = getMonthConfig(ym);
 
-      // Conservar solo rubros extra (no fijos) que YA tengan gastos registrados en este mes
       const monthExps = state.expenses.filter(e => e.date && e.date.startsWith(ym));
-      const usedExtraRubros = (currConfig.rubros || []).filter(r => {
-        if (isFixedRubro(r.name)) return false;
+      const fixedIds = new Set(fixedFromPrev.map(r => r.id));
+      const fixedNames = new Set(fixedFromPrev.map(r => normalizeTextSimple(r.name)));
+
+      // Conservar cualquier rubro extra de este mes que ya tenga gastos o que el usuario haya creado aparte
+      const preservedExtras = (currConfig.rubros || []).filter(r => {
+        if (fixedIds.has(r.id) || fixedNames.has(normalizeTextSimple(r.name))) return false;
         return monthExps.some(e => e.rubroId === r.id);
       });
 
-      currConfig.rubros = [...fixedFromPrev, ...usedExtraRubros];
+      currConfig.rubros = [...fixedFromPrev, ...preservedExtras];
       currConfig.customMonthlyBudget = null;
       currConfig.autoInherited = true;
       currConfig.updatedAt = Date.now();
       propagateFixedRubrosForward(ym);
       saveState();
-      alert(`📌 ¡Listo! ${fmtMonthName(ym)} ahora tiene los 6 rubros fijos con los presupuestos de ${fmtMonthName(refYm)}.`);
+      alert(`📌 ¡Listo! ${fmtMonthName(ym)} trajo los ${fixedFromPrev.length} rubro(s) fijados de ${fmtMonthName(refYm)}.`);
     };
 
     // Fusión inteligente multi-dispositivo (Celulares + Nube + PC) respetando ediciones y eliminaciones
@@ -1934,6 +1956,15 @@
         }
       });
 
+      // Unir todos los pagos/abonos de deuda entre pareja excluyendo eliminados
+      const settleMap = new Map();
+      (remoteSt.settlements || []).forEach(s => {
+        if (!deletedSet.has(s.id)) settleMap.set(s.id, s);
+      });
+      (localSt.settlements || []).forEach(s => {
+        if (!deletedSet.has(s.id)) settleMap.set(s.id, s);
+      });
+
       return {
         partners: newer.partners || ['Persona 1', 'Persona 2'],
         profileName: newer.profileName || localSt.profileName || remoteSt.profileName || undefined,
@@ -1942,7 +1973,8 @@
         rubros: (newer.rubros || (activeProfileMode === 'personal' ? PERSONAL_DEFAULT_RUBROS : defaultRubrosTemplate)).filter(r => !deletedSet.has(r.id)),
         customMonthlyBudget: newer.customMonthlyBudget !== undefined ? newer.customMonthlyBudget : null,
         monthlyConfigs: mergedConfigs,
-        expenses: Array.from(expMap.values()).sort((a, b) => b.date.localeCompare(a.date))
+        expenses: Array.from(expMap.values()).sort((a, b) => b.date.localeCompare(a.date)),
+        settlements: Array.from(settleMap.values()).sort((a, b) => (b.date || '').localeCompare(a.date || ''))
       };
     }
 
@@ -2037,9 +2069,9 @@
         const incoming = JSON.parse(dec);
         if (!incoming || !incoming.partners || !incoming.monthlyConfigs) return;
         if (incoming._sender === DEVICE_ID) return;
-        const beforeSig = JSON.stringify(state.expenses) + JSON.stringify(state.monthlyConfigs) + JSON.stringify(state.partners);
+        const beforeSig = JSON.stringify(state.expenses) + JSON.stringify(state.monthlyConfigs) + JSON.stringify(state.partners) + JSON.stringify(state.settlements || []);
         const merged = mergeStates(state, incoming);
-        const afterSig = JSON.stringify(merged.expenses) + JSON.stringify(merged.monthlyConfigs) + JSON.stringify(merged.partners);
+        const afterSig = JSON.stringify(merged.expenses) + JSON.stringify(merged.monthlyConfigs) + JSON.stringify(merged.partners) + JSON.stringify(merged.settlements || []);
         lastCloudSyncTimeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         if (afterSig !== beforeSig) {
           state = merged;
@@ -2205,6 +2237,7 @@
         customMonthlyBudget: state.customMonthlyBudget,
         monthlyConfigs: state.monthlyConfigs,
         expenses: state.expenses,
+        settlements: state.settlements || [],
         _sender: DEVICE_ID
       };
       const encryptedBody = encryptWithPin(JSON.stringify(compactState), activePin);
@@ -2510,6 +2543,7 @@
       document.getElementById('rubroSegment').value = '';
       document.getElementById('rubroName').value = '';
       document.getElementById('rubroBudget').value = '';
+      document.getElementById('rubroFixedChk').checked = true;
       document.getElementById('rubroModal').classList.add('open');
       setTimeout(() => document.getElementById('rubroSegment').focus(), 100);
     };
@@ -2524,6 +2558,7 @@
       document.getElementById('rubroSegment').value = r.segment;
       document.getElementById('rubroName').value = r.name;
       document.getElementById('rubroBudget').value = r.budget;
+      document.getElementById('rubroFixedChk').checked = isRubroPinned(r);
       document.getElementById('rubroModal').classList.add('open');
       setTimeout(() => {
         try {
@@ -2697,6 +2732,7 @@
       const segment = document.getElementById('rubroSegment').value.trim();
       const name = document.getElementById('rubroName').value.trim();
       const budget = parseFloat(document.getElementById('rubroBudget').value) || 0;
+      const isFixed = !!document.getElementById('rubroFixedChk').checked;
 
       if (editId) {
         const target = mConfig.rubros.find(r => r.id === editId);
@@ -2704,18 +2740,21 @@
           target.segment = segment;
           target.name = name;
           target.budget = budget;
+          target.fixed = isFixed;
         }
       } else {
         const existing = mConfig.rubros.find(r => r.name.toLowerCase() === name.toLowerCase());
         if (existing) {
           existing.segment = segment;
           existing.budget = budget;
+          existing.fixed = isFixed;
         } else {
           mConfig.rubros.push({
             id: 'r_' + Date.now(),
             segment,
             name,
-            budget
+            budget,
+            fixed: isFixed
           });
         }
       }
@@ -2738,6 +2777,19 @@
       saveState();
     };
 
+    window.toggleRubroPin = function(id, evt) {
+      if (evt) evt.stopPropagation();
+      const ym = monthPicker.value;
+      const mConfig = getMonthConfig(ym);
+      const r = (mConfig.rubros || []).find(item => item.id === id);
+      if (!r) return;
+      r.fixed = !isRubroPinned(r);
+      mConfig.autoInherited = false;
+      mConfig.updatedAt = Date.now();
+      propagateFixedRubrosForward(ym);
+      saveState();
+    };
+
     window.deleteRubro = function(id, evt) {
       if (evt) evt.stopPropagation();
       const ym = monthPicker.value;
@@ -2745,6 +2797,131 @@
       const mConfig = getMonthConfig(ym);
       mConfig.rubros = mConfig.rubros.filter(r => r.id !== id);
       mConfig.updatedAt = Date.now();
+      saveState();
+    };
+
+    // Calcula el balance 50/50 acumulado hasta `selectedMonth` (arrastrando deudas pendientes de meses anteriores + abonos/pagos)
+    function computePartnerBalancesUpTo(selectedMonth) {
+      const p1 = state.partners[0] || 'Persona 1';
+      const p2 = state.partners[1] || 'Persona 2';
+
+      let priorP1Paid = 0, priorP2Paid = 0, priorTotal = 0;
+      let monthP1Paid = 0, monthP2Paid = 0, monthTotal = 0;
+
+      (state.expenses || []).forEach(e => {
+        if (!e.date || e.date.length < 7) return;
+        const ym = e.date.slice(0, 7);
+        const amt = Number(e.amount || 0);
+        if (ym < selectedMonth) {
+          priorTotal += amt;
+          if (e.payer === p1) priorP1Paid += amt;
+          else if (e.payer === p2) priorP2Paid += amt;
+          else { priorP1Paid += amt / 2; priorP2Paid += amt / 2; }
+        } else if (ym === selectedMonth) {
+          monthTotal += amt;
+          if (e.payer === p1) monthP1Paid += amt;
+          else if (e.payer === p2) monthP2Paid += amt;
+          else { monthP1Paid += amt / 2; monthP2Paid += amt / 2; }
+        }
+      });
+
+      let priorSettleDeltaP1 = 0;
+      let monthSettleDeltaP1 = 0;
+      (state.settlements || []).forEach(s => {
+        if (!s.date || s.date.length < 7) return;
+        const ym = s.date.slice(0, 7);
+        const amt = Number(s.amount || 0);
+        // Si p2 paga a p1, reduce lo que p2 le debe a p1 (p1Balance baja). Si p1 paga a p2, p1Balance sube.
+        let delta = 0;
+        if (s.from === p2 && s.to === p1) delta = -amt;
+        else if (s.from === p1 && s.to === p2) delta = amt;
+        if (ym < selectedMonth) priorSettleDeltaP1 += delta;
+        else if (ym === selectedMonth) monthSettleDeltaP1 += delta;
+      });
+
+      const priorP1Balance = (priorP1Paid - (priorTotal / 2)) + priorSettleDeltaP1;
+      const monthP1Balance = (monthP1Paid - (monthTotal / 2)) + monthSettleDeltaP1;
+      const totalP1Balance = priorP1Balance + monthP1Balance;
+
+      return {
+        priorP1Balance,
+        monthP1Balance,
+        totalP1Balance,
+        monthP1Paid,
+        monthP2Paid,
+        allP1Paid: priorP1Paid + monthP1Paid,
+        allP2Paid: priorP2Paid + monthP2Paid
+      };
+    }
+
+    window.openSettlementModal = function() {
+      const p1 = state.partners[0] || 'Persona 1';
+      const p2 = state.partners[1] || 'Persona 2';
+      const fromSel = document.getElementById('settleFrom');
+      const toSel = document.getElementById('settleTo');
+      const opts = `<option value="${p1}">${p1}</option><option value="${p2}">${p2}</option>`;
+      fromSel.innerHTML = opts;
+      toSel.innerHTML = opts;
+
+      const bal = window._latestPartnerBalance || computePartnerBalancesUpTo(monthPicker.value);
+      if (bal.totalP1Balance > 1) {
+        // p2 le debe a p1
+        fromSel.value = p2;
+        toSel.value = p1;
+        document.getElementById('settleAmount').value = Math.round(bal.totalP1Balance);
+      } else if (bal.totalP1Balance < -1) {
+        // p1 le debe a p2
+        fromSel.value = p1;
+        toSel.value = p2;
+        document.getElementById('settleAmount').value = Math.round(Math.abs(bal.totalP1Balance));
+      } else {
+        fromSel.value = p2;
+        toSel.value = p1;
+        document.getElementById('settleAmount').value = '';
+      }
+
+      const nowObj = new Date();
+      const thisYm = `${nowObj.getFullYear()}-${String(nowObj.getMonth() + 1).padStart(2, '0')}`;
+      document.getElementById('settleDate').value = monthPicker.value === thisYm
+        ? `${thisYm}-${String(nowObj.getDate()).padStart(2, '0')}`
+        : `${monthPicker.value}-01`;
+      document.getElementById('settleNote').value = '';
+      document.getElementById('settlementModal').classList.add('open');
+    };
+
+    document.getElementById('settleFrom').addEventListener('change', () => {
+      const p1 = state.partners[0] || 'Persona 1';
+      const p2 = state.partners[1] || 'Persona 2';
+      document.getElementById('settleTo').value = document.getElementById('settleFrom').value === p1 ? p2 : p1;
+    });
+
+    document.getElementById('settlementForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const from = document.getElementById('settleFrom').value;
+      const to = document.getElementById('settleTo').value;
+      const amount = parseFloat(document.getElementById('settleAmount').value) || 0;
+      const date = document.getElementById('settleDate').value;
+      const note = document.getElementById('settleNote').value.trim();
+
+      if (!from || !to || from === to || amount <= 0) return;
+      if (!state.settlements) state.settlements = [];
+      state.settlements.push({
+        id: 's_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        from,
+        to,
+        amount,
+        date,
+        note
+      });
+      closeModals();
+      saveState();
+    });
+
+    window.deleteSettlement = function(id) {
+      if (!confirm('¿Eliminar este pago/abono de deuda?')) return;
+      if (!state.deletedIds) state.deletedIds = [];
+      state.deletedIds.push(id);
+      state.settlements = (state.settlements || []).filter(s => s.id !== id);
       saveState();
     };
 
@@ -2874,19 +3051,31 @@
         }).join('');
       }
 
-      // 2. RENDER BALANCES (Pareja 50/50 en Compartido | Resumen Personal por Segmento en Perfil Privado)
+      // 2. RENDER BALANCES (Pareja 50/50 con ARRASTRE AUTOMÁTICO de meses anteriores | Resumen Personal en Perfil Privado)
       const headlineEl = document.getElementById('balanceHeadline');
       const sublineEl = document.getElementById('balanceSubline');
       const emojiEl = document.getElementById('balanceEmoji');
+      const carryoverEl = document.getElementById('balanceCarryoverCard');
+      const settleBtn = document.getElementById('settleDebtBtn');
+      const actionRow = document.getElementById('balanceActionRow');
+      const groupTitle = document.getElementById('balancesGroupTitle');
+      const groupSub = document.getElementById('balancesGroupSub');
+      const settlementsEl = document.getElementById('settlementsSection');
 
       if (activeProfileMode === 'personal') {
+        if (carryoverEl) carryoverEl.innerHTML = '';
+        if (settlementsEl) settlementsEl.innerHTML = '';
+        if (settleBtn) settleBtn.style.display = 'none';
+        if (actionRow) actionRow.style.gridTemplateColumns = '1fr';
+        if (groupTitle) groupTitle.textContent = 'Resumen por Segmento';
+        if (groupSub) groupSub.textContent = fmtMonthName(selectedMonth);
+
         emojiEl.textContent = remaining >= 0 ? '🔐' : '⚠️';
         headlineEl.textContent = remaining >= 0
           ? `Tu saldo personal disponible: ${fmtMoney(remaining)}`
           : `Excediste tu presupuesto personal por ${fmtMoney(Math.abs(remaining))}`;
         sublineEl.textContent = `Gastos privados de ${fmtMonthName(selectedMonth)} (no visibles en Compartido)`;
 
-        // Desglose personal por segmento
         const personalSegTotals = {};
         monthExpenses.forEach(e => {
           const r = rubroMap[e.rubroId] || { segment: 'Personal', name: 'Otro' };
@@ -2913,57 +3102,113 @@
             }).join('')
           : `<div class="tc-card"><div class="tc-sub">Aún no has registrado gastos privados en ${fmtMonthName(selectedMonth)}.</div></div>`;
       } else {
-        let p1Paid = 0;
-        let p2Paid = 0;
-        monthExpenses.forEach(e => {
-          if (e.payer === state.partners[0]) p1Paid += e.amount;
-          else if (e.payer === state.partners[1]) p2Paid += e.amount;
-          else {
-            p1Paid += e.amount / 2;
-            p2Paid += e.amount / 2;
-          }
-        });
+        if (settleBtn) settleBtn.style.display = 'block';
+        if (actionRow) actionRow.style.gridTemplateColumns = '1fr 1fr';
+        if (groupTitle) groupTitle.textContent = 'Balances Acumulados';
+        if (groupSub) groupSub.textContent = `Arrastre anterior + ${fmtMonthName(selectedMonth)}`;
 
-        const fairShare = totalSpent / 2;
-        const p1Balance = p1Paid - fairShare;
-        const p2Balance = p2Paid - fairShare;
+        const bal = computePartnerBalancesUpTo(selectedMonth);
+        window._latestPartnerBalance = bal;
 
-        if (Math.abs(p1Balance) < 1) {
+        const p1BalTotal = bal.totalP1Balance;
+        const p2BalTotal = -p1BalTotal;
+
+        if (Math.abs(p1BalTotal) < 1) {
           emojiEl.textContent = '🤝';
           headlineEl.textContent = 'Están a paz y salvo';
-          sublineEl.textContent = `Ambos han aportado lo mismo en ${fmtMonthName(selectedMonth)}`;
-        } else if (p1Balance > 0) {
+          sublineEl.textContent = `Balance acumulado al día hasta ${fmtMonthName(selectedMonth)}`;
+        } else if (p1BalTotal > 0) {
           emojiEl.textContent = '🤑';
-          headlineEl.textContent = `${state.partners[1]} le debe ${fmtMoney(p1Balance)} a ${state.partners[0]}`;
-          sublineEl.textContent = `Para equilibrar los gastos 50/50 de ${fmtMonthName(selectedMonth)}`;
+          headlineEl.textContent = `${state.partners[1]} le debe ${fmtMoney(p1BalTotal)} a ${state.partners[0]}`;
+          sublineEl.textContent = `Deuda acumulada total hasta ${fmtMonthName(selectedMonth)} (incluye meses anteriores)`;
         } else {
           emojiEl.textContent = '💸';
-          headlineEl.textContent = `${state.partners[0]} le debe ${fmtMoney(Math.abs(p1Balance))} a ${state.partners[1]}`;
-          sublineEl.textContent = `Para equilibrar los gastos 50/50 de ${fmtMonthName(selectedMonth)}`;
+          headlineEl.textContent = `${state.partners[0]} le debe ${fmtMoney(Math.abs(p1BalTotal))} a ${state.partners[1]}`;
+          sublineEl.textContent = `Deuda acumulada total hasta ${fmtMonthName(selectedMonth)} (incluye meses anteriores)`;
+        }
+
+        // Tarjeta de desglose claro: Arrastre de meses anteriores vs Balance del mes actual
+        if (carryoverEl) {
+          const fmtDebtPhrase = (val) => {
+            if (Math.abs(val) < 1) return 'Paz y salvo ($0)';
+            if (val > 0) return `${state.partners[1]} debía ${fmtMoney(val)} a ${state.partners[0]}`;
+            return `${state.partners[0]} debía ${fmtMoney(Math.abs(val))} a ${state.partners[1]}`;
+          };
+          const fmtMonthPhrase = (val) => {
+            if (Math.abs(val) < 1) return 'Equilibrado ($0)';
+            if (val > 0) return `${state.partners[1]} debe ${fmtMoney(val)} a ${state.partners[0]}`;
+            return `${state.partners[0]} debe ${fmtMoney(Math.abs(val))} a ${state.partners[1]}`;
+          };
+
+          carryoverEl.innerHTML = `
+            <div class="tc-card" style="flex-direction:column;align-items:stretch;gap:0.45rem;border:1px solid rgba(255,159,10,0.3);">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.82rem;">
+                <span style="color:var(--orange);font-weight:700;">🔄 Arrastre de meses anteriores</span>
+                <strong style="color:${Math.abs(bal.priorP1Balance) < 1 ? 'var(--green)' : 'var(--orange)'};">${fmtDebtPhrase(bal.priorP1Balance)}</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;border-top:1px dashed rgba(255,255,255,0.08);padding-top:0.35rem;">
+                <span style="color:var(--text-secondary);">📅 Movimiento de ${fmtMonthName(selectedMonth)}</span>
+                <strong style="color:var(--text);">${fmtMonthPhrase(bal.monthP1Balance)}</strong>
+              </div>
+            </div>
+          `;
         }
 
         document.getElementById('balancesList').innerHTML = [
-          { name: state.partners[0], paid: p1Paid, bal: p1Balance },
-          { name: state.partners[1], paid: p2Paid, bal: p2Balance }
+          { name: state.partners[0], paidMonth: bal.monthP1Paid, paidAll: bal.allP1Paid, priorBal: bal.priorP1Balance, totalBal: p1BalTotal },
+          { name: state.partners[1], paidMonth: bal.monthP2Paid, paidAll: bal.allP2Paid, priorBal: -bal.priorP1Balance, totalBal: p2BalTotal }
         ].map(p => {
           const initial = (p.name[0] || 'P').toUpperCase();
-          const color = p.bal > 1 ? 'var(--green)' : (p.bal < -1 ? 'var(--red)' : 'var(--text-secondary)');
-          const sign = p.bal > 1 ? '+' : (p.bal < -1 ? '-' : '');
+          const color = p.totalBal > 1 ? 'var(--green)' : (p.totalBal < -1 ? 'var(--red)' : 'var(--text-secondary)');
+          const sign = p.totalBal > 1 ? '+' : (p.totalBal < -1 ? '-' : '');
+          const priorSign = p.priorBal > 1 ? '+' : (p.priorBal < -1 ? '-' : '');
           return `
             <div class="tc-card">
               <div class="tc-left">
                 <div class="tc-avatar">${initial}</div>
                 <div class="tc-info">
                   <div class="tc-title">${p.name}</div>
-                  <div class="tc-sub">Pagó ${fmtMoney(p.paid)} en ${fmtMonthName(selectedMonth)}</div>
+                  <div class="tc-sub">Pagó ${fmtMoney(p.paidMonth)} en ${fmtMonthName(selectedMonth)} • Arrastre: ${priorSign}${fmtMoney(Math.abs(p.priorBal))}</div>
                 </div>
               </div>
               <div class="tc-right">
-                <div class="tc-amount" style="color:${color};">${sign}${fmtMoney(Math.abs(p.bal))}</div>
+                <div class="tc-amount" style="color:${color};">${sign}${fmtMoney(Math.abs(p.totalBal))}</div>
               </div>
             </div>
           `;
         }).join('');
+
+        // Mostrar pagos/abonos registrados hasta este mes (si existen)
+        const visibleSettlements = (state.settlements || []).filter(s => s.date && s.date.slice(0, 7) <= selectedMonth);
+        if (settlementsEl) {
+          if (visibleSettlements.length === 0) {
+            settlementsEl.innerHTML = '';
+          } else {
+            settlementsEl.innerHTML = `
+              <div class="group-header">
+                <span>💸 Abonos / Pagos de Deuda</span>
+                <span class="sub">${visibleSettlements.length} registrado(s)</span>
+              </div>
+              <div class="card-list">
+                ${visibleSettlements.map(s => `
+                  <div class="tc-card">
+                    <div class="tc-left">
+                      <div class="tc-icon">🤝</div>
+                      <div class="tc-info">
+                        <div class="tc-title">${s.from} pagó a ${s.to}</div>
+                        <div class="tc-sub">${fmtPrettyDate(s.date)}${s.note ? ' • ' + s.note : ''}</div>
+                      </div>
+                    </div>
+                    <div class="tc-right">
+                      <div class="tc-amount" style="color:var(--green);">${fmtMoney(s.amount)}</div>
+                      <button class="del-btn" onclick="deleteSettlement('${s.id}')" title="Eliminar pago">✕</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `;
+          }
+        }
       }
 
       // 3. RENDER RUBROS GROUPED BY SEGMENT FOR THIS MONTH
@@ -3009,12 +3254,13 @@
               const diffLabel = r.diff >= 0
                 ? `Falta: ${fmtMoney(r.diff)}`
                 : `Excedido: +${fmtMoney(Math.abs(r.diff))}`;
+              const pinned = isRubroPinned(r);
               return `
                 <div class="tc-card clickable" onclick="openEditRubroModal('${r.id}')" title="Toca para editar la cantidad de este rubro en ${fmtMonthName(selectedMonth)}">
                   <div class="tc-left">
                     <div class="tc-icon">${getCategoryIcon(r.name + ' ' + r.segment)}</div>
                     <div class="tc-info">
-                      <div class="tc-title">${r.name} ${(activeProfileMode === 'shared' && isFixedRubro(r.name)) ? '<span style="font-size:0.65rem;padding:0.1rem 0.42rem;border-radius:999px;background:rgba(48,209,88,0.16);color:var(--green);font-weight:700;margin-left:0.3rem;vertical-align:middle;">📌 Fijo</span>' : ''}</div>
+                      <div class="tc-title">${r.name} ${pinned ? '<span style="font-size:0.65rem;padding:0.1rem 0.42rem;border-radius:999px;background:rgba(48,209,88,0.16);color:var(--green);font-weight:700;margin-left:0.3rem;vertical-align:middle;">📌 Fijo</span>' : '<span style="font-size:0.64rem;padding:0.1rem 0.38rem;border-radius:999px;background:rgba(142,142,147,0.15);color:var(--text-secondary);font-weight:600;margin-left:0.3rem;vertical-align:middle;">Solo este mes</span>'}</div>
                       <div class="rubro-metrics-row">
                         <span class="rubro-metric-pill">Meta: <strong style="color:var(--text);">${fmtMoney(r.budget)}</strong></span>
                         <span class="rubro-metric-pill">Gastado: <strong style="color:var(--blue);">${fmtMoney(r.spent)}</strong></span>
@@ -3026,6 +3272,7 @@
                     </div>
                   </div>
                   <div class="tc-right">
+                    <button class="edit-btn" style="${pinned ? 'background:rgba(48,209,88,0.2);color:var(--green);' : 'opacity:0.6;'}" onclick="toggleRubroPin('${r.id}', event)" title="${pinned ? 'Fijado mes a mes (toca para desfijar)' : 'Solo este mes (toca para fijar mes a mes)'}">${pinned ? '📌' : '📍'}</button>
                     <button class="edit-btn" onclick="event.stopPropagation(); openEditRubroModal('${r.id}')" title="Editar cantidad">✏️</button>
                     <button class="del-btn" onclick="deleteRubro('${r.id}', event)" title="Eliminar rubro">✕</button>
                   </div>
