@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
@@ -925,6 +925,38 @@
       background: linear-gradient(135deg, #bf5af2 0%, #5e5ce6 55%, #0a84ff 100%);
       box-shadow: 0 6px 20px rgba(191, 90, 242, 0.32);
     }
+
+    /* Selector visual de emojis para rubros */
+    .emoji-picker-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 0.35rem;
+      max-height: 150px;
+      overflow-y: auto;
+      padding: 0.5rem;
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .emoji-opt {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1.5px solid transparent;
+      border-radius: 9px;
+      font-size: 1.25rem;
+      padding: 0.32rem 0;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+    }
+
+    .emoji-opt.selected {
+      background: rgba(10, 132, 255, 0.25);
+      border-color: var(--blue);
+      transform: scale(1.06);
+    }
   </style>
 </head>
 <body>
@@ -1218,6 +1250,11 @@
 
       <form id="rubroForm">
         <input type="hidden" id="rubroEditId" value="" />
+        <input type="hidden" id="rubroIconInput" value="" />
+        <div class="field-group">
+          <label>Ícono / Emoticón del Rubro (elegido: <span id="selectedEmojiPreview" style="font-size:1.1rem;">💳</span>)</label>
+          <div class="emoji-picker-grid" id="rubroEmojiPicker"></div>
+        </div>
         <div class="field-group">
           <label>Segmento (Ej. Hogar Fijo, Alimentación, Ocio, Ahorro)</label>
           <input type="text" id="rubroSegment" class="field-input" placeholder="Ej. Hogar Fijo" required />
@@ -1229,6 +1266,10 @@
         <div class="field-group">
           <label id="rubroBudgetLabel">Cantidad / Presupuesto en este Mes ($)</label>
           <input type="number" id="rubroBudget" class="field-input" min="0" step="any" placeholder="600000" required />
+        </div>
+        <div class="field-group" id="rubroOwnerGroup">
+          <label>👤 Responsable del Rubro (si eliges una persona, pasará también a su perfil individual)</label>
+          <select id="rubroOwnerSelect" class="field-input"></select>
         </div>
         <label style="display:flex;align-items:center;gap:0.55rem;padding:0.65rem 0.8rem;border-radius:12px;background:rgba(48,209,88,0.1);border:1px solid rgba(48,209,88,0.28);margin-bottom:0.85rem;cursor:pointer;font-size:0.84rem;color:var(--text);">
           <input type="checkbox" id="rubroFixedChk" checked style="width:18px;height:18px;accent-color:var(--green);flex-shrink:0;" />
@@ -1308,6 +1349,10 @@
         Tus gastos e ingresos aquí son <strong>100% independientes</strong> y nunca aparecen en los gastos compartidos ni en el celular de tu pareja. Usa un <strong>PIN personal distinto al de pareja</strong> para abrir tu espacio privado.
       </p>
       <form id="personalPinForm">
+        <div class="field-group">
+          <label>¿Quién eres en el perfil Compartido? (para reflejar aquí tus pagos y rubros asignados)</label>
+          <select id="personalOwnerPartnerSelect" class="field-input"></select>
+        </div>
         <div class="field-group">
           <label>Nombre de tu Perfil Privado (opcional)</label>
           <input type="text" id="personalProfileNameInput" class="field-input" placeholder="Ej. Mis Gastos Personales" />
@@ -1531,6 +1576,127 @@
     let activeProfileMode = 'shared'; // 'shared' (Hogar en Pareja) | 'personal' (Perfil Privado Independiente)
     let couplePin = '';
     let personalProfileTitle = 'Mis Finanzas Personales';
+    let personalLinkedPartner = '';
+    let lastKnownCouplePartners = ['Persona 1', 'Persona 2'];
+
+    const RUBRO_EMOJI_CATALOG = [
+      '🏠','🏡','🛋️','🛏️','💡','💧','🌐','🧹',
+      '🛒','🍎','🥗','🥩','🍕','🍔','☕','🍰',
+      '🍫','🍽️','🍷','🎉','👶','🍼','🧸','🎒',
+      '🎓','📚','💰','💵','🏦','📈','💎','🎯',
+      '💳','🧾','🚗','⛽','🚌','✈️','🏖️','🏨',
+      '🚕','🏍️','💊','🏥','🩺','🏋️','🧘','💇',
+      '💅','👗','👟','🐾','🐶','🐱','📱','💻',
+      '🎮','🎬','🎵','🎁','❤️','⚡','🛠️','🏷️'
+    ];
+
+    function getRubroIcon(rubroObj, fallbackText) {
+      if (rubroObj && rubroObj.icon) return rubroObj.icon;
+      const txt = rubroObj ? `${rubroObj.name || ''} ${rubroObj.segment || ''} ${fallbackText || ''}` : (fallbackText || '');
+      return getCategoryIcon(txt);
+    }
+
+    window.selectRubroEmoji = function(emoji) {
+      document.getElementById('rubroIconInput').value = emoji;
+      const prev = document.getElementById('selectedEmojiPreview');
+      if (prev) prev.textContent = emoji;
+      document.querySelectorAll('#rubroEmojiPicker .emoji-opt').forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.emoji === emoji);
+      });
+    };
+
+    function renderEmojiPicker(selectedEmoji) {
+      const container = document.getElementById('rubroEmojiPicker');
+      if (!container) return;
+      const chosen = selectedEmoji || '💳';
+      document.getElementById('rubroIconInput').value = chosen;
+      const prev = document.getElementById('selectedEmojiPreview');
+      if (prev) prev.textContent = chosen;
+      container.innerHTML = RUBRO_EMOJI_CATALOG.map(em => `
+        <button type="button" class="emoji-opt ${em === chosen ? 'selected' : ''}" data-emoji="${em}" onclick="selectRubroEmoji('${em}')">${em}</button>
+      `).join('');
+    }
+
+    function populateRubroOwnerSelect(selectedOwner) {
+      const group = document.getElementById('rubroOwnerGroup');
+      const sel = document.getElementById('rubroOwnerSelect');
+      if (!group || !sel) return;
+      if (activeProfileMode === 'personal') {
+        group.style.display = 'none';
+        sel.innerHTML = `<option value="both">Personal</option>`;
+        return;
+      }
+      group.style.display = 'block';
+      const p1 = state.partners[0] || 'Persona 1';
+      const p2 = state.partners[1] || 'Persona 2';
+      sel.innerHTML = `
+        <option value="both">👥 Compartido (Ambos)</option>
+        <option value="${p1}">👤 Solo ${p1} (pasa a su perfil individual)</option>
+        <option value="${p2}">👤 Solo ${p2} (pasa a su perfil individual)</option>
+      `;
+      sel.value = (selectedOwner && (selectedOwner === p1 || selectedOwner === p2)) ? selectedOwner : 'both';
+    }
+
+    // Lee (solo lectura) los gastos pagados por ti y los rubros asignados a ti desde Compartido para reflejarlos en tu Perfil Individual
+    function getMirroredSharedForPersonal(selectedMonth, linkedPartnerName) {
+      if (!linkedPartnerName) return { mirroredExpenses: [], mirroredRubros: [], sharedRubroMap: {} };
+      try {
+        const raw = safeGetStorage(STORAGE_KEY);
+        if (!raw) return { mirroredExpenses: [], mirroredRubros: [], sharedRubroMap: {} };
+        const shared = JSON.parse(raw);
+        const mConf = (shared.monthlyConfigs && shared.monthlyConfigs[selectedMonth]) || null;
+        const sharedRubros = (mConf && mConf.rubros) ? mConf.rubros : (shared.rubros || []);
+        const sharedRubroMap = Object.fromEntries(sharedRubros.map(r => [r.id, r]));
+        const sharedMonthExps = (shared.expenses || []).filter(e => e.date && e.date.startsWith(selectedMonth));
+
+        // 1. Rubros asignados específicamente a esta persona en Compartido
+        const mirroredRubros = sharedRubros
+          .filter(r => r.owner && r.owner === linkedPartnerName)
+          .map(r => {
+            const rSpent = sharedMonthExps
+              .filter(e => e.rubroId === r.id)
+              .reduce((s, e) => s + Number(e.amount || 0), 0);
+            return {
+              ...r,
+              id: 'shared_r_' + r.id,
+              origId: r.id,
+              fromShared: true,
+              sharedSpent: rSpent
+            };
+          });
+
+        // 2. Gastos en Compartido pagados por esta persona (o 50% si fue Ambos 50/50, o de un rubro asignado a ella)
+        const mirroredExpenses = [];
+        sharedMonthExps.forEach(e => {
+          const sr = sharedRubroMap[e.rubroId];
+          const isOwnedRubro = sr && sr.owner === linkedPartnerName;
+          const isPaidByMe = e.payer === linkedPartnerName;
+          const isHalfMine = e.payer === 'Ambos (50/50)';
+
+          if (isPaidByMe || isOwnedRubro || isHalfMine) {
+            const myAmount = isPaidByMe
+              ? Number(e.amount || 0)
+              : (isHalfMine ? Number(e.amount || 0) / 2 : Number(e.amount || 0));
+            const reasonTag = isPaidByMe
+              ? 'Pagado por ti en Compartido'
+              : (isOwnedRubro ? 'Rubro asignado a ti en Compartido' : 'Tu 50% en Compartido');
+            mirroredExpenses.push({
+              ...e,
+              id: 'shared_e_' + e.id,
+              amount: myAmount,
+              originalAmount: Number(e.amount || 0),
+              fromShared: true,
+              sharedRubroObj: sr || { segment: 'Compartido', name: 'Gasto Compartido' },
+              sharedReason: reasonTag
+            });
+          }
+        });
+
+        return { mirroredExpenses, mirroredRubros, sharedRubroMap };
+      } catch (e) {
+        return { mirroredExpenses: [], mirroredRubros: [], sharedRubroMap: {} };
+      }
+    }
 
     const PERSONAL_DEFAULT_RUBROS = [
       { id: 'p_r1', segment: 'Personal', name: 'Gastos Personales', budget: 200000 },
@@ -1595,6 +1761,15 @@
 
     window.openPersonalProfilePrompt = function() {
       if (activeProfileMode === 'personal') return;
+      if (state.partners && state.partners.length >= 2) {
+        lastKnownCouplePartners = [state.partners[0], state.partners[1]];
+      }
+      const pSel = document.getElementById('personalOwnerPartnerSelect');
+      if (pSel) {
+        const savedPartner = safeGetStorage('finanzas_personal_partner_hint') || lastKnownCouplePartners[0];
+        pSel.innerHTML = lastKnownCouplePartners.map(p => `<option value="${p}">${p}</option>`).join('');
+        if (lastKnownCouplePartners.includes(savedPartner)) pSel.value = savedPartner;
+      }
       document.getElementById('personalPinError').style.display = 'none';
       document.getElementById('personalPinInput').value = '';
       const savedName = safeGetStorage('finanzas_personal_name_hint') || '';
@@ -1669,6 +1844,8 @@
         segment: r.segment || 'General',
         name: r.name,
         budget: Number(r.budget || 0),
+        icon: r.icon || undefined,
+        owner: r.owner || 'both',
         fixed: true
       }));
       if (pinned.length > 0) return pinned;
@@ -1968,6 +2145,7 @@
       return {
         partners: newer.partners || ['Persona 1', 'Persona 2'],
         profileName: newer.profileName || localSt.profileName || remoteSt.profileName || undefined,
+        linkedPartner: newer.linkedPartner || localSt.linkedPartner || remoteSt.linkedPartner || undefined,
         updatedAt: Math.max(localTime, remoteTime, Date.now()),
         deletedIds: Array.from(deletedSet),
         rubros: (newer.rubros || (activeProfileMode === 'personal' ? PERSONAL_DEFAULT_RUBROS : defaultRubrosTemplate)).filter(r => !deletedSet.has(r.id)),
@@ -2232,6 +2410,7 @@
       const compactState = {
         partners: state.partners,
         profileName: state.profileName || undefined,
+        linkedPartner: state.linkedPartner || undefined,
         updatedAt: state.updatedAt || Date.now(),
         deletedIds: state.deletedIds || [],
         customMonthlyBudget: state.customMonthlyBudget,
@@ -2544,6 +2723,8 @@
       document.getElementById('rubroName').value = '';
       document.getElementById('rubroBudget').value = '';
       document.getElementById('rubroFixedChk').checked = true;
+      renderEmojiPicker('💳');
+      populateRubroOwnerSelect('both');
       document.getElementById('rubroModal').classList.add('open');
       setTimeout(() => document.getElementById('rubroSegment').focus(), 100);
     };
@@ -2559,6 +2740,8 @@
       document.getElementById('rubroName').value = r.name;
       document.getElementById('rubroBudget').value = r.budget;
       document.getElementById('rubroFixedChk').checked = isRubroPinned(r);
+      renderEmojiPicker(getRubroIcon(r));
+      populateRubroOwnerSelect(r.owner || 'both');
       document.getElementById('rubroModal').classList.add('open');
       setTimeout(() => {
         try {
@@ -2668,6 +2851,17 @@
     window.selectRubroChip = function(id) {
       document.getElementById('expRubro').value = id;
       renderChips();
+      // Si el rubro tiene un responsable asignado y estamos creando un gasto nuevo, preseleccionarlo en "¿Quién pagó?"
+      if (activeProfileMode === 'shared' && !document.getElementById('expEditId').value) {
+        const mConfig = getMonthConfig(monthPicker.value);
+        const r = (mConfig.rubros || []).find(item => item.id === id);
+        if (r && r.owner && r.owner !== 'both') {
+          const payerSel = document.getElementById('expPayer');
+          if (payerSel && Array.from(payerSel.options).some(o => o.value === r.owner)) {
+            payerSel.value = r.owner;
+          }
+        }
+      }
     };
 
     function renderChips() {
@@ -2677,7 +2871,7 @@
       const chipsEl = document.getElementById('rubroChips');
       chipsEl.innerHTML = mConfig.rubros.map(r => `
         <button type="button" class="rubro-chip ${r.id === selectedId ? 'selected' : ''}" onclick="selectRubroChip('${r.id}')">
-          ${getCategoryIcon(r.name + ' ' + r.segment)} ${r.name}
+          ${getRubroIcon(r)} ${r.name}
         </button>
       `).join('');
     }
@@ -2733,6 +2927,10 @@
       const name = document.getElementById('rubroName').value.trim();
       const budget = parseFloat(document.getElementById('rubroBudget').value) || 0;
       const isFixed = !!document.getElementById('rubroFixedChk').checked;
+      const chosenIcon = (document.getElementById('rubroIconInput').value || '').trim() || getCategoryIcon(name + ' ' + segment);
+      const chosenOwner = activeProfileMode === 'shared'
+        ? (document.getElementById('rubroOwnerSelect').value || 'both')
+        : 'both';
 
       if (editId) {
         const target = mConfig.rubros.find(r => r.id === editId);
@@ -2741,6 +2939,8 @@
           target.name = name;
           target.budget = budget;
           target.fixed = isFixed;
+          target.icon = chosenIcon;
+          target.owner = chosenOwner;
         }
       } else {
         const existing = mConfig.rubros.find(r => r.name.toLowerCase() === name.toLowerCase());
@@ -2748,12 +2948,16 @@
           existing.segment = segment;
           existing.budget = budget;
           existing.fixed = isFixed;
+          existing.icon = chosenIcon;
+          existing.owner = chosenOwner;
         } else {
           mConfig.rubros.push({
             id: 'r_' + Date.now(),
             segment,
             name,
             budget,
+            icon: chosenIcon,
+            owner: chosenOwner,
             fixed: isFixed
           });
         }
@@ -2929,8 +3133,22 @@
       const selectedMonth = monthPicker.value;
       const mConfig = getMonthConfig(selectedMonth);
       const activeRubros = mConfig.rubros;
-      const monthExpenses = state.expenses.filter(e => e.date && e.date.startsWith(selectedMonth));
+      const ownMonthExpenses = state.expenses.filter(e => e.date && e.date.startsWith(selectedMonth));
       const rubroMap = Object.fromEntries(activeRubros.map(r => [r.id, r]));
+
+      // En Perfil Individual, reflejar automáticamente (solo lectura) tus pagos en Compartido y los rubros asignados a ti
+      const linkedName = state.linkedPartner || personalLinkedPartner || '';
+      const mirrored = (activeProfileMode === 'personal' && linkedName)
+        ? getMirroredSharedForPersonal(selectedMonth, linkedName)
+        : { mirroredExpenses: [], mirroredRubros: [], sharedRubroMap: {} };
+
+      const monthExpenses = activeProfileMode === 'personal'
+        ? [...ownMonthExpenses, ...mirrored.mirroredExpenses]
+        : ownMonthExpenses;
+
+      const displayRubros = activeProfileMode === 'personal'
+        ? [...activeRubros, ...mirrored.mirroredRubros]
+        : activeRubros;
 
       updateConnectionLabel();
       document.getElementById('activeMonthBanner').textContent =
@@ -2956,11 +3174,13 @@
         payerSelect.value = currentPayer;
       }
 
-      const sumRubrosBudget = activeRubros.reduce((acc, r) => acc + Number(r.budget || 0), 0);
+      const sumRubrosBudget = displayRubros.reduce((acc, r) => acc + Number(r.budget || 0), 0);
       const totalBudget = (mConfig.customMonthlyBudget !== null && mConfig.customMonthlyBudget !== undefined)
         ? Number(mConfig.customMonthlyBudget)
         : sumRubrosBudget;
-      const totalSpent = monthExpenses.reduce((acc, e) => acc + Number(e.amount || 0), 0);
+      const ownSpent = ownMonthExpenses.reduce((acc, e) => acc + Number(e.amount || 0), 0);
+      const mirroredSpent = mirrored.mirroredExpenses.reduce((acc, e) => acc + Number(e.amount || 0), 0);
+      const totalSpent = ownSpent + mirroredSpent;
       const remaining = totalBudget - totalSpent;
 
       document.getElementById('sumSpent').textContent = fmtMoney(totalSpent);
@@ -2985,18 +3205,18 @@
       const diffHintEl = document.getElementById('rubrosDiffHint');
       diffHintEl.textContent = remaining >= 0 ? 'Falta para meta' : 'Excedido por';
       diffHintEl.style.color = remaining >= 0 ? 'var(--green)' : 'var(--red)';
-      document.getElementById('rubrosCount').textContent = `${activeRubros.length} rubros`;
+      document.getElementById('rubrosCount').textContent = `${displayRubros.length} rubros`;
 
       // 1. RENDER GASTOS GROUPED BY DATE
       const query = document.getElementById('searchFilter').value.toLowerCase().trim();
       const filteredExpenses = monthExpenses
         .filter(e => {
           if (!query) return true;
-          const r = rubroMap[e.rubroId];
+          const r = e.fromShared ? e.sharedRubroObj : rubroMap[e.rubroId];
           const rText = r ? `${r.segment} ${r.name}`.toLowerCase() : '';
           return (
-            e.desc.toLowerCase().includes(query) ||
-            e.payer.toLowerCase().includes(query) ||
+            (e.desc || '').toLowerCase().includes(query) ||
+            (e.payer || '').toLowerCase().includes(query) ||
             rText.includes(query)
           );
         })
@@ -3027,8 +3247,26 @@
             </div>
             <div class="card-list">
               ${items.map(e => {
+                if (e.fromShared) {
+                  const sr = e.sharedRubroObj || { segment: 'Compartido', name: 'Compartido' };
+                  const icon = getRubroIcon(sr, e.desc);
+                  return `
+                    <div class="tc-card" style="border:1px solid rgba(10,132,255,0.28);" title="Reflejado automáticamente desde Compartido (edítalo en Compartido)">
+                      <div class="tc-left">
+                        <div class="tc-icon">${icon}</div>
+                        <div class="tc-info">
+                          <div class="tc-title">${e.desc} <span style="font-size:0.64rem;padding:0.1rem 0.4rem;border-radius:999px;background:rgba(10,132,255,0.18);color:var(--blue);font-weight:700;margin-left:0.25rem;vertical-align:middle;">👥 Compartido</span></div>
+                          <div class="tc-sub">${e.sharedReason} • ${sr.name}</div>
+                        </div>
+                      </div>
+                      <div class="tc-right">
+                        <div class="tc-amount" style="color:var(--blue);">${fmtMoney(e.amount)}</div>
+                      </div>
+                    </div>
+                  `;
+                }
                 const r = rubroMap[e.rubroId] || { segment: 'General', name: 'Rubro anterior' };
-                const icon = getCategoryIcon(r.name + ' ' + r.segment + ' ' + e.desc);
+                const icon = getRubroIcon(r, e.desc);
                 return `
                   <div class="tc-card clickable" onclick="openEditExpenseModal('${e.id}')" title="Toca para editar este gasto">
                     <div class="tc-left">
@@ -3063,22 +3301,36 @@
       const settlementsEl = document.getElementById('settlementsSection');
 
       if (activeProfileMode === 'personal') {
-        if (carryoverEl) carryoverEl.innerHTML = '';
         if (settlementsEl) settlementsEl.innerHTML = '';
         if (settleBtn) settleBtn.style.display = 'none';
         if (actionRow) actionRow.style.gridTemplateColumns = '1fr';
-        if (groupTitle) groupTitle.textContent = 'Resumen por Segmento';
+        if (groupTitle) groupTitle.textContent = 'Resumen Individual por Segmento';
         if (groupSub) groupSub.textContent = fmtMonthName(selectedMonth);
 
         emojiEl.textContent = remaining >= 0 ? '🔐' : '⚠️';
-        headlineEl.textContent = remaining >= 0
-          ? `Tu saldo personal disponible: ${fmtMoney(remaining)}`
-          : `Excediste tu presupuesto personal por ${fmtMoney(Math.abs(remaining))}`;
-        sublineEl.textContent = `Gastos privados de ${fmtMonthName(selectedMonth)} (no visibles en Compartido)`;
+        headlineEl.textContent = `Total de tu bolsillo: ${fmtMoney(totalSpent)}`;
+        sublineEl.textContent = remaining >= 0
+          ? `Te quedan ${fmtMoney(remaining)} de tu presupuesto individual (${fmtMonthName(selectedMonth)})`
+          : `Excediste tu presupuesto individual por ${fmtMoney(Math.abs(remaining))}`;
+
+        if (carryoverEl) {
+          carryoverEl.innerHTML = `
+            <div class="tc-card" style="flex-direction:column;align-items:stretch;gap:0.45rem;border:1px solid rgba(191,90,242,0.35);">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.82rem;">
+                <span style="color:#d896ff;font-weight:700;">🔒 Tus Gastos Privados Personales</span>
+                <strong style="color:var(--text);">${fmtMoney(ownSpent)}</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.82rem;border-top:1px dashed rgba(255,255,255,0.08);padding-top:0.35rem;">
+                <span style="color:var(--blue);font-weight:700;">👥 Pagado por ti en Compartido (${linkedName || 'Vinculado'})</span>
+                <strong style="color:var(--blue);">${fmtMoney(mirroredSpent)}</strong>
+              </div>
+            </div>
+          `;
+        }
 
         const personalSegTotals = {};
         monthExpenses.forEach(e => {
-          const r = rubroMap[e.rubroId] || { segment: 'Personal', name: 'Otro' };
+          const r = e.fromShared ? (e.sharedRubroObj || { segment: 'Compartido' }) : (rubroMap[e.rubroId] || { segment: 'Personal' });
           personalSegTotals[r.segment] = (personalSegTotals[r.segment] || 0) + Number(e.amount || 0);
         });
         const segEntries = Object.entries(personalSegTotals).sort((a, b) => b[1] - a[1]);
@@ -3091,7 +3343,7 @@
                     <div class="tc-icon">${getCategoryIcon(seg)}</div>
                     <div class="tc-info">
                       <div class="tc-title">${seg}</div>
-                      <div class="tc-sub">${pct}% de tus gastos privados del mes</div>
+                      <div class="tc-sub">${pct}% de tu gasto total del mes</div>
                     </div>
                   </div>
                   <div class="tc-right">
@@ -3100,7 +3352,7 @@
                 </div>
               `;
             }).join('')
-          : `<div class="tc-card"><div class="tc-sub">Aún no has registrado gastos privados en ${fmtMonthName(selectedMonth)}.</div></div>`;
+          : `<div class="tc-card"><div class="tc-sub">Aún no tienes gastos individuales ni compartidos pagados por ti en ${fmtMonthName(selectedMonth)}.</div></div>`;
       } else {
         if (settleBtn) settleBtn.style.display = 'block';
         if (actionRow) actionRow.style.gridTemplateColumns = '1fr 1fr';
@@ -3217,9 +3469,12 @@
       const underList = [];
       const missingList = [];
 
-      activeRubros.forEach(r => {
-        const rExps = monthExpenses.filter(e => e.rubroId === r.id);
-        const spent = rExps.reduce((s, e) => s + Number(e.amount || 0), 0);
+      displayRubros.forEach(r => {
+        const isFromShared = !!r.fromShared;
+        const rExps = isFromShared ? [] : ownMonthExpenses.filter(e => e.rubroId === r.id);
+        const spent = isFromShared
+          ? Number(r.sharedSpent || 0)
+          : rExps.reduce((s, e) => s + Number(e.amount || 0), 0);
         const diff = r.budget - spent;
         const pct = r.budget > 0 ? Math.min(100, Math.round((spent / r.budget) * 100)) : 100;
         const split = computePartnerSplit(rExps);
@@ -3254,13 +3509,38 @@
               const diffLabel = r.diff >= 0
                 ? `Falta: ${fmtMoney(r.diff)}`
                 : `Excedido: +${fmtMoney(Math.abs(r.diff))}`;
+
+              if (r.fromShared) {
+                return `
+                  <div class="tc-card" style="border:1px solid rgba(10,132,255,0.32);" title="Rubro asignado a ti desde Compartido">
+                    <div class="tc-left">
+                      <div class="tc-icon">${getRubroIcon(r)}</div>
+                      <div class="tc-info">
+                        <div class="tc-title">${r.name} <span style="font-size:0.64rem;padding:0.1rem 0.42rem;border-radius:999px;background:rgba(10,132,255,0.18);color:var(--blue);font-weight:700;margin-left:0.25rem;vertical-align:middle;">👥 Asignado (Compartido)</span></div>
+                        <div class="rubro-metrics-row">
+                          <span class="rubro-metric-pill">Meta: <strong style="color:var(--text);">${fmtMoney(r.budget)}</strong></span>
+                          <span class="rubro-metric-pill">Gastado: <strong style="color:var(--blue);">${fmtMoney(r.spent)}</strong></span>
+                          <span class="rubro-metric-pill" style="color:${diffColor};"><strong>${diffLabel}</strong></span>
+                        </div>
+                        <div class="mini-progress">
+                          <div class="mini-progress-fill" style="width:${r.pct}%;background:${barColor};"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }
+
               const pinned = isRubroPinned(r);
+              const ownerBadge = (activeProfileMode === 'shared' && r.owner && r.owner !== 'both')
+                ? `<span style="font-size:0.64rem;padding:0.1rem 0.4rem;border-radius:999px;background:rgba(191,90,242,0.18);color:#d896ff;font-weight:700;margin-left:0.25rem;vertical-align:middle;">👤 ${r.owner}</span>`
+                : '';
               return `
-                <div class="tc-card clickable" onclick="openEditRubroModal('${r.id}')" title="Toca para editar la cantidad de este rubro en ${fmtMonthName(selectedMonth)}">
+                <div class="tc-card clickable" onclick="openEditRubroModal('${r.id}')" title="Toca para editar la cantidad, ícono o responsable de este rubro">
                   <div class="tc-left">
-                    <div class="tc-icon">${getCategoryIcon(r.name + ' ' + r.segment)}</div>
+                    <div class="tc-icon">${getRubroIcon(r)}</div>
                     <div class="tc-info">
-                      <div class="tc-title">${r.name} ${pinned ? '<span style="font-size:0.65rem;padding:0.1rem 0.42rem;border-radius:999px;background:rgba(48,209,88,0.16);color:var(--green);font-weight:700;margin-left:0.3rem;vertical-align:middle;">📌 Fijo</span>' : '<span style="font-size:0.64rem;padding:0.1rem 0.38rem;border-radius:999px;background:rgba(142,142,147,0.15);color:var(--text-secondary);font-weight:600;margin-left:0.3rem;vertical-align:middle;">Solo este mes</span>'}</div>
+                      <div class="tc-title">${r.name} ${pinned ? '<span style="font-size:0.65rem;padding:0.1rem 0.42rem;border-radius:999px;background:rgba(48,209,88,0.16);color:var(--green);font-weight:700;margin-left:0.25rem;vertical-align:middle;">📌 Fijo</span>' : '<span style="font-size:0.64rem;padding:0.1rem 0.38rem;border-radius:999px;background:rgba(142,142,147,0.15);color:var(--text-secondary);font-weight:600;margin-left:0.25rem;vertical-align:middle;">Solo este mes</span>'}${ownerBadge}</div>
                       <div class="rubro-metrics-row">
                         <span class="rubro-metric-pill">Meta: <strong style="color:var(--text);">${fmtMoney(r.budget)}</strong></span>
                         <span class="rubro-metric-pill">Gastado: <strong style="color:var(--blue);">${fmtMoney(r.spent)}</strong></span>
@@ -3273,7 +3553,7 @@
                   </div>
                   <div class="tc-right">
                     <button class="edit-btn" style="${pinned ? 'background:rgba(48,209,88,0.2);color:var(--green);' : 'opacity:0.6;'}" onclick="toggleRubroPin('${r.id}', event)" title="${pinned ? 'Fijado mes a mes (toca para desfijar)' : 'Solo este mes (toca para fijar mes a mes)'}">${pinned ? '📌' : '📍'}</button>
-                    <button class="edit-btn" onclick="event.stopPropagation(); openEditRubroModal('${r.id}')" title="Editar cantidad">✏️</button>
+                    <button class="edit-btn" onclick="event.stopPropagation(); openEditRubroModal('${r.id}')" title="Editar rubro e ícono">✏️</button>
                     <button class="del-btn" onclick="deleteRubro('${r.id}', event)" title="Eliminar rubro">✕</button>
                   </div>
                 </div>
@@ -3445,17 +3725,17 @@
       // Agrupar gastos del día por rubro
       const byRubro = {};
       items.forEach(e => {
-        const r = ctx.rubroMap[e.rubroId] || { segment: 'General', name: 'Otro rubro' };
+        const r = e.fromShared ? (e.sharedRubroObj || { segment: 'Compartido', name: 'Compartido' }) : (ctx.rubroMap[e.rubroId] || { segment: 'General', name: 'Otro rubro' });
         if (!byRubro[r.name]) {
           byRubro[r.name] = {
-            icon: getCategoryIcon(r.name + ' ' + r.segment),
+            icon: getRubroIcon(r),
             segment: r.segment,
             total: 0,
             details: []
           };
         }
         byRubro[r.name].total += Number(e.amount || 0);
-        byRubro[r.name].details.push(`${e.desc} (${e.payer})`);
+        byRubro[r.name].details.push(`${e.desc} (${e.fromShared ? 'Compartido' : e.payer})`);
       });
 
       box.innerHTML = `
@@ -3509,8 +3789,14 @@
     }
 
     function buildExcelDashboardHtml() {
-      const p1Name = state.partners[0] || 'Persona 1';
-      const p2Name = state.partners[1] || 'Persona 2';
+      const esc = (v) => String(v == null ? '' : v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+      const isPersonal = activeProfileMode === 'personal';
+      const p1Name = isPersonal ? (state.linkedPartner || state.partners[0] || 'Yo') : (state.partners[0] || 'Persona 1');
+      const p2Name = isPersonal ? 'Compartido' : (state.partners[1] || 'Persona 2');
 
       const monthSet = new Set(Object.keys(state.monthlyConfigs || {}));
       state.expenses.forEach(e => {
@@ -3526,21 +3812,28 @@
       allMonths.forEach(ym => {
         const mConfig = getMonthConfig(ym);
         const rubros = mConfig.rubros || [];
-        const mExps = state.expenses.filter(e => e.date && e.date.startsWith(ym));
+        const ownMonthExps = state.expenses.filter(e => e.date && e.date.startsWith(ym));
+        const mirrored = (isPersonal && state.linkedPartner)
+          ? getMirroredSharedForPersonal(ym, state.linkedPartner)
+          : { mirroredExpenses: [], mirroredRubros: [], sharedRubroMap: {} };
+        const mExps = isPersonal ? ownMonthExps.concat(mirrored.mirroredExpenses) : ownMonthExps;
 
         const sumRubros = rubros.reduce((s, r) => s + Number(r.budget || 0), 0);
         const totalBudget = (mConfig.customMonthlyBudget !== null && mConfig.customMonthlyBudget !== undefined)
           ? Number(mConfig.customMonthlyBudget)
           : sumRubros;
         const totalSpent = mExps.reduce((s, e) => s + Number(e.amount || 0), 0);
-        const split = computePartnerSplit(mExps);
+        const split = computePartnerSplit(ownMonthExps);
 
         const rubrosDetail = [];
         let thisMonthOverRubrosSum = 0;
         const currentOverItems = [];
+        const knownRubroIds = new Set(rubros.map(r => r.id));
 
         rubros.forEach(r => {
-          const rExps = mExps.filter(e => e.rubroId === r.id);
+          const rExps = ownMonthExps
+            .filter(e => e.rubroId === r.id)
+            .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
           const spent = rExps.reduce((s, e) => s + Number(e.amount || 0), 0);
           const budget = Number(r.budget || 0);
           const excess = spent > budget ? (spent - budget) : 0;
@@ -3571,6 +3864,9 @@
           rubrosDetail.push({
             ym,
             id: r.id,
+            icon: getRubroIcon(r),
+            fixed: !!r.fixed,
+            owner: (!isPersonal && r.owner && r.owner !== 'both') ? r.owner : '',
             segment: r.segment,
             name: r.name,
             budget,
@@ -3583,9 +3879,40 @@
             metGoal: spent <= budget,
             carriedExcessFromPrev,
             prevWhoMore,
-            netAfterCarryover
+            netAfterCarryover,
+            items: rExps
           });
         });
+
+        const uncategorizedExps = ownMonthExps
+          .filter(e => !knownRubroIds.has(e.rubroId))
+          .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+        // En Perfil Individual, agrupar también los gastos reflejados de Compartido por su rubro original
+        const mirroredGroups = [];
+        if (isPersonal && mirrored.mirroredExpenses.length > 0) {
+          const bySharedRubro = new Map();
+          mirrored.mirroredExpenses
+            .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
+            .forEach(e => {
+              const sr = e.sharedRubroObj || { id: e.rubroId || 'shared_gen', segment: 'Compartido', name: 'Gasto Compartido' };
+              const key = sr.id || sr.name;
+              if (!bySharedRubro.has(key)) {
+                bySharedRubro.set(key, {
+                  icon: getRubroIcon(sr),
+                  segment: (sr.segment || 'Compartido') + ' (Compartido)',
+                  name: sr.name || 'Gasto Compartido',
+                  budget: Number(sr.budget || 0),
+                  items: []
+                });
+              }
+              bySharedRubro.get(key).items.push(e);
+            });
+          bySharedRubro.forEach(g => {
+            g.spent = g.items.reduce((s, e) => s + Number(e.amount || 0), 0);
+            mirroredGroups.push(g);
+          });
+        }
 
         const totalMonthExcess = totalSpent > totalBudget ? (totalSpent - totalBudget) : thisMonthOverRubrosSum;
         const metOverallGoal = totalSpent <= totalBudget && thisMonthOverRubrosSum === 0;
@@ -3604,6 +3931,8 @@
           carriedFromPrevTotal: prevMonthExcessTotal,
           netBudgetAfterCarryover: totalBudget - prevMonthExcessTotal - totalSpent,
           rubrosDetail,
+          uncategorizedExps,
+          mirroredGroups,
           overItems: currentOverItems
         });
 
@@ -3620,6 +3949,10 @@
         return `${bar} ${pct}%`;
       };
 
+      const bannerTitle = isPersonal
+        ? `📊 DASHBOARD FINANZAS PRIVADAS — ${esc(p1Name.toUpperCase())}`
+        : `📊 DASHBOARD FINANZAS DEL HOGAR — ${esc(p1Name.toUpperCase())} &amp; ${esc(p2Name.toUpperCase())}`;
+
       return `
       <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
       <head>
@@ -3630,6 +3963,10 @@
           .title-banner { background-color: #0284c7; color: #ffffff; font-size: 18pt; font-weight: bold; padding: 14px; text-align: center; }
           .subtitle-banner { background-color: #1e293b; color: #94a3b8; font-size: 10pt; padding: 8px; text-align: center; }
           .section-hdr { background-color: #1e293b; color: #38bdf8; font-size: 13pt; font-weight: bold; padding: 10px; border-bottom: 2px solid #0284c7; }
+          .month-subhdr { background-color: #0f172a; color: #38bdf8; font-size: 11pt; font-weight: bold; padding: 9px 10px; border-top: 2px solid #0284c7; }
+          .rubro-group-hdr { background-color: #dbeafe; color: #1e3a8a; font-weight: bold; padding: 8px 10px; border-top: 2px solid #3b82f6; }
+          .rubro-subtotal { background-color: #f1f5f9; color: #0f172a; font-weight: bold; border-bottom: 2px solid #64748b; }
+          .item-empty { background-color: #f8fafc; color: #64748b; font-style: italic; text-align: center; }
           th { background-color: #334155; color: #ffffff; font-weight: bold; padding: 8px 10px; border: 1px solid #475569; text-align: center; font-size: 10pt; }
           td { padding: 7px 10px; border: 1px solid #cbd5e1; font-size: 10pt; background-color: #ffffff; color: #0f172a; }
           .num { text-align: right; font-weight: bold; }
@@ -3641,8 +3978,8 @@
       </head>
       <body>
         <table>
-          <tr><td colspan="11" class="title-banner">📊 DASHBOARD FINANZAS DEL HOGAR — ${p1Name.toUpperCase()} & ${p2Name.toUpperCase()}</td></tr>
-          <tr><td colspan="11" class="subtitle-banner">💡 Las celdas azul claro son EDITABLES en Excel: cambia cualquier Presupuesto, Rubro, Gastado o Movimiento en Excel y guarda (Ctrl+G) para actualizar la App automáticamente.</td></tr>
+          <tr><td colspan="11" class="title-banner">${bannerTitle}</td></tr>
+          <tr><td colspan="11" class="subtitle-banner">💡 Las celdas azul claro son EDITABLES en Excel: cambia cualquier Presupuesto, Rubro, Gastado o Movimiento en Excel y guarda (Ctrl+G) para actualizar la App automáticamente. Incluye desglose completo ítem por ítem de cada rubro.</td></tr>
         </table>
 
         <!-- TABLA 1: COMPARATIVO MES A MES Y CUMPLIMIENTO DE META -->
@@ -3770,9 +4107,158 @@
           `).join('')).join('')}
         </table>
 
-        <!-- TABLA 4: TODOS LOS MOVIMIENTOS REGISTRADOS (EDITABLE EN EXCEL) -->
+        <!-- TABLA 4: DESGLOSE DETALLADO DE CADA RUBRO SEGÚN LOS GASTOS INGRESADOS -->
         <table>
-          <tr><td colspan="11" class="section-hdr">4. HISTORIAL COMPLETO DE MOVIMIENTOS DÍA A DÍA (MODIFICA O AGREGA FILAS AQUÍ EN EXCEL)</td></tr>
+          <tr><td colspan="11" class="section-hdr">4. DESGLOSE DETALLADO POR CADA RUBRO (QUÉ SE PUSO Y GASTÓ DENTRO DE CADA RUBRO)</td></tr>
+          <tr>
+            <th>Mes</th>
+            <th>Segmento</th>
+            <th>Rubro</th>
+            <th>Fecha</th>
+            <th>Detalle / Descripción en el Rubro</th>
+            <th>Pagado Por</th>
+            <th>Monto</th>
+            <th>% del Rubro</th>
+            <th>% del Presupuesto</th>
+            <th>Aporte ${esc(p1Name)}</th>
+            <th>Aporte ${esc(p2Name)}</th>
+          </tr>
+          ${monthReports.map(mr => {
+            const blocks = [];
+            blocks.push(`
+              <tr>
+                <td colspan="11" class="month-subhdr">📅 ${esc(mr.monthName.toUpperCase())} — Presupuesto Total: ${fmtMoney(mr.totalBudget)} | Total Gastado: ${fmtMoney(mr.totalSpent)}</td>
+              </tr>
+            `);
+
+            mr.rubrosDetail.forEach(rd => {
+              const ownerLabel = rd.owner ? ` · 👤 Responsable: ${esc(rd.owner)}` : '';
+              const fixedLabel = rd.fixed ? ' · 📌 Fijo' : '';
+              const statusLabel = rd.excess > 0
+                ? `⚠️ Excedido +${fmtMoney(rd.excess)}`
+                : `✅ Disponible ${fmtMoney(rd.savings)}`;
+              blocks.push(`
+                <tr>
+                  <td colspan="4" class="rubro-group-hdr">${esc(rd.icon)} ${esc(rd.name)} (${esc(rd.segment)})${fixedLabel}${ownerLabel}</td>
+                  <td colspan="2" class="rubro-group-hdr">Meta: ${fmtMoney(rd.budget)}</td>
+                  <td class="num rubro-group-hdr">${fmtMoney(rd.spent)}</td>
+                  <td colspan="2" class="rubro-group-hdr" style="text-align:center;">${rd.items.length} registro(s)</td>
+                  <td colspan="2" class="${rd.excess > 0 ? 'over' : 'ok'}">${statusLabel}</td>
+                </tr>
+              `);
+
+              if (rd.items.length === 0) {
+                blocks.push(`
+                  <tr>
+                    <td colspan="11" class="item-empty">— Sin gastos registrados en "${esc(rd.name)}" durante ${esc(mr.monthName)} —</td>
+                  </tr>
+                `);
+              } else {
+                rd.items.forEach(e => {
+                  const amt = Number(e.amount || 0);
+                  const pctRubro = rd.spent > 0 ? Math.round((amt / rd.spent) * 100) : 0;
+                  const pctBudget = rd.budget > 0 ? Math.round((amt / rd.budget) * 100) : 0;
+                  const p1Share = isPersonal ? amt : (e.payer === p1Name ? amt : (e.payer === p2Name ? 0 : amt / 2));
+                  const p2Share = isPersonal ? 0 : (e.payer === p2Name ? amt : (e.payer === p1Name ? 0 : amt / 2));
+                  blocks.push(`
+                    <tr>
+                      <td>${esc(mr.monthName)}</td>
+                      <td>${esc(rd.segment)}</td>
+                      <td>${esc(rd.icon)} ${esc(rd.name)}</td>
+                      <td>${esc(e.date || '')}</td>
+                      <td><strong>${esc(e.desc || '(Sin descripción)')}</strong></td>
+                      <td>${esc(e.payer || '')}</td>
+                      <td class="num">${fmtMoney(amt)}</td>
+                      <td class="num">${pctRubro}%</td>
+                      <td class="num">${rd.budget > 0 ? pctBudget + '%' : '—'}</td>
+                      <td class="num">${fmtMoney(p1Share)}</td>
+                      <td class="num">${fmtMoney(p2Share)}</td>
+                    </tr>
+                  `);
+                });
+              }
+
+              blocks.push(`
+                <tr>
+                  <td colspan="6" class="rubro-subtotal" style="text-align:right;">Subtotal ${esc(rd.name)} (Presupuesto ${fmtMoney(rd.budget)}):</td>
+                  <td class="num rubro-subtotal">${fmtMoney(rd.spent)}</td>
+                  <td class="num rubro-subtotal">${rd.spent > 0 ? '100%' : '0%'}</td>
+                  <td class="num rubro-subtotal">${rd.budget > 0 ? Math.round((rd.spent / rd.budget) * 100) + '%' : '—'}</td>
+                  <td class="num rubro-subtotal">${fmtMoney(rd.p1)}</td>
+                  <td class="num rubro-subtotal">${fmtMoney(rd.p2)}</td>
+                </tr>
+              `);
+            });
+
+            if (mr.uncategorizedExps && mr.uncategorizedExps.length > 0) {
+              const uncTotal = mr.uncategorizedExps.reduce((s, e) => s + Number(e.amount || 0), 0);
+              blocks.push(`
+                <tr>
+                  <td colspan="6" class="rubro-group-hdr">📦 Otros gastos sin rubro asignado</td>
+                  <td class="num rubro-group-hdr">${fmtMoney(uncTotal)}</td>
+                  <td colspan="4" class="rubro-group-hdr">${mr.uncategorizedExps.length} registro(s)</td>
+                </tr>
+              `);
+              mr.uncategorizedExps.forEach(e => {
+                const amt = Number(e.amount || 0);
+                const p1Share = isPersonal ? amt : (e.payer === p1Name ? amt : (e.payer === p2Name ? 0 : amt / 2));
+                const p2Share = isPersonal ? 0 : (e.payer === p2Name ? amt : (e.payer === p1Name ? 0 : amt / 2));
+                blocks.push(`
+                  <tr>
+                    <td>${esc(mr.monthName)}</td>
+                    <td>General</td>
+                    <td>Otros</td>
+                    <td>${esc(e.date || '')}</td>
+                    <td><strong>${esc(e.desc || '(Sin descripción)')}</strong></td>
+                    <td>${esc(e.payer || '')}</td>
+                    <td class="num">${fmtMoney(amt)}</td>
+                    <td class="num">${uncTotal > 0 ? Math.round((amt / uncTotal) * 100) + '%' : '0%'}</td>
+                    <td class="num">—</td>
+                    <td class="num">${fmtMoney(p1Share)}</td>
+                    <td class="num">${fmtMoney(p2Share)}</td>
+                  </tr>
+                `);
+              });
+            }
+
+            if (mr.mirroredGroups && mr.mirroredGroups.length > 0) {
+              mr.mirroredGroups.forEach(mg => {
+                blocks.push(`
+                  <tr>
+                    <td colspan="4" class="rubro-group-hdr">👥 ${esc(mg.icon)} ${esc(mg.name)} (${esc(mg.segment)})</td>
+                    <td colspan="2" class="rubro-group-hdr">Reflejado desde Compartido</td>
+                    <td class="num rubro-group-hdr">${fmtMoney(mg.spent)}</td>
+                    <td colspan="4" class="rubro-group-hdr">${mg.items.length} registro(s)</td>
+                  </tr>
+                `);
+                mg.items.forEach(e => {
+                  const amt = Number(e.amount || 0);
+                  blocks.push(`
+                    <tr>
+                      <td>${esc(mr.monthName)}</td>
+                      <td>${esc(mg.segment)}</td>
+                      <td>${esc(mg.icon)} ${esc(mg.name)}</td>
+                      <td>${esc(e.date || '')}</td>
+                      <td><strong>${esc(e.desc || '(Sin descripción)')}</strong> (${esc(e.sharedReason || 'Compartido')})</td>
+                      <td>${esc(e.payer || '')}</td>
+                      <td class="num">${fmtMoney(amt)}</td>
+                      <td class="num">${mg.spent > 0 ? Math.round((amt / mg.spent) * 100) + '%' : '0%'}</td>
+                      <td class="num">${mg.budget > 0 ? Math.round((amt / mg.budget) * 100) + '%' : '—'}</td>
+                      <td class="num">$0</td>
+                      <td class="num">${fmtMoney(amt)}</td>
+                    </tr>
+                  `);
+                });
+              });
+            }
+
+            return blocks.join('');
+          }).join('')}
+        </table>
+
+        <!-- TABLA 5: TODOS LOS MOVIMIENTOS REGISTRADOS (EDITABLE EN EXCEL) -->
+        <table>
+          <tr><td colspan="11" class="section-hdr">5. HISTORIAL COMPLETO DE MOVIMIENTOS DÍA A DÍA (MODIFICA O AGREGA FILAS AQUÍ EN EXCEL)</td></tr>
           <tr>
             <th>Código Movimiento</th>
             <th>Fecha (YYYY-MM-DD)</th>
@@ -3842,14 +4328,17 @@
     }
 
     window.downloadExcelDashboard = function() {
-      const p1Name = state.partners[0] || 'Persona 1';
+      const isPersonal = activeProfileMode === 'personal';
+      const p1Name = isPersonal ? (state.linkedPartner || state.partners[0] || 'Privado') : (state.partners[0] || 'Persona 1');
       const p2Name = state.partners[1] || 'Persona 2';
       const html = buildExcelDashboardHtml();
       const blob = new Blob(['\ufeff', html], { type: 'application/vnd.ms-excel;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Dashboard-Finanzas-${p1Name}-${p2Name}.xls`;
+      a.download = isPersonal
+        ? `Dashboard-Finanzas-Privado-${p1Name}.xls`
+        : `Dashboard-Finanzas-${p1Name}-${p2Name}.xls`;
       a.click();
       URL.revokeObjectURL(url);
     };
@@ -4177,6 +4666,7 @@
       e.preventDefault();
       const pPin = String(document.getElementById('personalPinInput').value || '').trim();
       const pName = String(document.getElementById('personalProfileNameInput').value || '').trim();
+      const pLinked = String(document.getElementById('personalOwnerPartnerSelect').value || '').trim();
       const errEl = document.getElementById('personalPinError');
 
       if (pPin.length < 4) {
@@ -4194,6 +4684,10 @@
         personalProfileTitle = pName;
         safeSetStorage('finanzas_personal_name_hint', pName);
       }
+      if (pLinked) {
+        personalLinkedPartner = pLinked;
+        safeSetStorage('finanzas_personal_partner_hint', pLinked);
+      }
 
       closeModals();
       if (typeof closeMqttClean === 'function') closeMqttClean();
@@ -4203,13 +4697,15 @@
       cloudConnected = false;
       state = {
         partners: ['Yo (Personal)', 'Personal'],
-        profileName: pName || personalProfileTitle || 'Mis Finanzas Personales',
+        profileName: pName || (pLinked ? `Finanzas de ${pLinked}` : personalProfileTitle),
+        linkedPartner: pLinked || personalLinkedPartner || '',
         updatedAt: 0,
         deletedIds: [],
         rubros: deepClone(PERSONAL_DEFAULT_RUBROS),
         customMonthlyBudget: null,
         monthlyConfigs: {},
-        expenses: []
+        expenses: [],
+        settlements: []
       };
       updateProfileSwitcherUI();
       await initState();
